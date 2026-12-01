@@ -19,6 +19,11 @@ function datesBetween(from: string, to: string): string[] {
 
 export { formatDay };
 
+/** Sundays are work-free unless marked as a working day. */
+export function isSunday(dateStr: string): boolean {
+  return new Date(dateStr + "T00:00:00Z").getUTCDay() === 0;
+}
+
 export interface UnfilledDates {
   /** No record at all and not marked work-free. */
   missing: string[];
@@ -52,13 +57,15 @@ async function checkAnchorBefore(before: string, notThis: object): Promise<strin
 async function classify(candidates: string[], notThis: object): Promise<UnfilledDates> {
   if (candidates.length === 0) return { missing: [], pending: [] };
   const [workFree, records] = await Promise.all([
-    prisma.workFreeDay.findMany({ where: { date: { in: candidates } }, select: { date: true } }),
+    prisma.workFreeDay.findMany({ where: { date: { in: candidates } }, select: { date: true, working: true } }),
     prisma.dailyRecord.findMany({
       where: { date: { in: candidates }, archivedAt: null, ...notThis },
       select: { date: true, status: true },
     }),
   ]);
-  const workFreeSet = new Set(workFree.map((w) => w.date));
+  const workFreeSet = new Set(workFree.filter((w) => !w.working).map((w) => w.date));
+  const workingSundays = new Set(workFree.filter((w) => w.working).map((w) => w.date));
+  const isFree = (d: string) => workFreeSet.has(d) || (isSunday(d) && !workingSundays.has(d));
   const statusByDate = new Map(records.map((r) => [r.date, r.status]));
   const missing: string[] = [];
   const pending: string[] = [];
@@ -66,7 +73,7 @@ async function classify(candidates: string[], notThis: object): Promise<Unfilled
     const status = statusByDate.get(d);
     if (status === "APPROVED") continue;
     if (status) pending.push(d);
-    else if (!workFreeSet.has(d)) missing.push(d);
+    else if (!isFree(d)) missing.push(d);
   }
   return { missing, pending };
 }

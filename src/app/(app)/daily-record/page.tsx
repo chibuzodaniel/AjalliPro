@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth-helpers";
 import { isApprover, roleLabel } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
@@ -21,7 +22,6 @@ import EditDailyRecordButton from "@/components/daily-record/EditDailyRecordButt
 import DeleteDailyRecordButton from "@/components/daily-record/DeleteDailyRecordButton";
 import ApproveRejectButtons from "@/components/shared/ApproveRejectButtons";
 import ViewAllModal from "@/components/ui/ViewAllModal";
-import WorkFreeDaysManager from "@/components/daily-record/WorkFreeDaysManager";
 import TrashedRecordsList, {
   type TrashedRecordRow,
   type RestoredRecordRow,
@@ -99,7 +99,7 @@ export default async function DailyRecordPage({
   const approver = user ? isApprover(user.role) : false;
   const isAdmin = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
 
-  const [records, activeCount, drivers, customers, bankAccounts, packers, opening, leakageOpening, pricing, packingBagTypes, workFreeDays] =
+  const [records, activeCount, drivers, customers, bankAccounts, packers, opening, leakageOpening, pricing, packingBagTypes] =
     await Promise.all([
       view === "archived" && approver ? getArchivedRecordsSorted() : getAllRecordsSorted(),
       prisma.dailyRecord.count({ where: { archivedAt: null } }),
@@ -111,9 +111,6 @@ export default async function DailyRecordPage({
       latestLeakageClosing(),
       getPricingSettings(),
       getPackingBagTypes(),
-      isAdmin
-        ? prisma.workFreeDay.findMany({ orderBy: { date: "desc" }, take: 60, include: { createdBy: { select: { name: true } } } })
-        : Promise.resolve([]),
     ]);
   const showingArchived = view === "archived" && approver;
   const showingTrash = view === "trash" && approver;
@@ -278,9 +275,10 @@ export default async function DailyRecordPage({
       </div>
       )}
       {isAdmin && !showingArchived && !showingTrash && (
-        <WorkFreeDaysManager
-          days={workFreeDays.map((d) => ({ id: d.id, date: d.date, reason: d.reason, createdByName: d.createdBy.name }))}
-        />
+        <div className="hint" style={{ marginTop: 12 }}>
+          Sundays are work-free by default. Mark holidays or a worked Sunday on the{" "}
+          <Link href="/settings">work-free days calendar in Settings</Link>.
+        </div>
       )}
     </div>
   );

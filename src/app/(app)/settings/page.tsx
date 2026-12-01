@@ -16,6 +16,8 @@ import ResetSystemButton from "@/components/settings/ResetSystemButton";
 import SmsTemplatesManager from "@/components/settings/SmsTemplatesManager";
 import BankAccountsManager from "@/components/settings/BankAccountsManager";
 import PackingBagTypesManager from "@/components/settings/PackingBagTypesManager";
+import WorkFreeCalendar from "@/components/settings/WorkFreeCalendar";
+import { todayISO } from "@/lib/week";
 import { getBankAccountsWithBalances } from "@/lib/bankAccounts";
 import { getPackingBagTypes } from "@/lib/settings";
 import { getResetPreviewCounts, updateRollsPriceSetting } from "./actions";
@@ -27,7 +29,7 @@ export default async function SettingsPage() {
   const isSeniorAdmin = (user?.email ?? "").toLowerCase() === SUPER_ADMIN_EMAIL;
   const canSeeUsers = user ? isApprover(user.role) : false;
 
-  const [stock, weeklySettings, emailTemplate, pricing, packingBagTypes, smsTemplates, bankAccounts, usersRaw, resetCounts] = await Promise.all([
+  const [stock, weeklySettings, emailTemplate, pricing, packingBagTypes, smsTemplates, bankAccounts, usersRaw, resetCounts, workFreeDays, recordDates] = await Promise.all([
     latestClosingStock(),
     getWeeklyIncentiveSettings(),
     getEmailTemplateSettings(),
@@ -51,6 +53,8 @@ export default async function SettingsPage() {
         })
       : Promise.resolve([]),
     isSeniorAdmin ? getResetPreviewCounts() : Promise.resolve(null),
+    prisma.workFreeDay.findMany({ include: { createdBy: { select: { name: true } } } }),
+    prisma.dailyRecord.findMany({ where: { archivedAt: null }, select: { date: true, status: true } }),
   ]);
   const allUsers = usersRaw.map((u) => ({ ...u, isPrimary: u.email.toLowerCase() === SUPER_ADMIN_EMAIL }));
 
@@ -68,6 +72,27 @@ export default async function SettingsPage() {
       </div>
 
       <div className="card">
+        <div className="section-title">Work-free days calendar</div>
+        <div className="section-sub">
+          Days with no work. Sundays are work-free by default; other days (holidays, shutdowns) are marked here. A new
+          daily record can&apos;t skip a day unless it&apos;s work-free. Tap a day to change it
+          {isAdminOrSuperAdmin ? "" : " (Admin/Super Admin only)"} — mark a Sunday as a working day if work happened.
+        </div>
+        <WorkFreeCalendar
+          days={workFreeDays.map((d) => ({
+            id: d.id,
+            date: d.date,
+            reason: d.reason,
+            working: d.working,
+            createdByName: d.createdBy.name,
+          }))}
+          records={recordDates}
+          today={todayISO()}
+          canEdit={isAdminOrSuperAdmin}
+        />
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
         <div className="section-title">Factory sale price</div>
         <div className="section-sub">
           The fixed ₦/bag price used for factory (walk-in) sales on the Daily Record form. Regular staff see this

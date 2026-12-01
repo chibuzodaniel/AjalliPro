@@ -20,6 +20,7 @@ import {
   unfilledDatesMessage,
   hasUnfilled,
   formatDay,
+  isSunday,
   type UnfilledDates,
 } from "@/lib/workFreeDays";
 import {
@@ -314,15 +315,22 @@ export async function markWorkFreeDays(dates: string[], reason?: string): Promis
     };
   }
   const trimmedReason = reason?.trim().slice(0, 120) || null;
-  await prisma.workFreeDay.createMany({
-    data: unique.map((date) => ({ date, reason: trimmedReason, createdById: user.id })),
-    skipDuplicates: true,
-  });
+  // Upsert so a Sunday previously marked as a working day goes back to work-free.
+  await prisma.$transaction(
+    unique.map((date) =>
+      prisma.workFreeDay.upsert({
+        where: { date },
+        create: { date, reason: trimmedReason, createdById: user.id },
+        update: { working: false, reason: trimmedReason, createdById: user.id },
+      })
+    )
+  );
   await logActivity(
     `${user.name} marked ${unique.map(formatDay).join(", ")} as work-free${trimmedReason ? ` (${trimmedReason})` : ""}.`,
     user.id
   );
   revalidatePath("/daily-record");
+  revalidatePath("/settings");
   return { ok: true };
 }
 
@@ -332,8 +340,31 @@ export async function unmarkWorkFreeDay(id: string): Promise<{ ok: boolean; erro
   const day = await prisma.workFreeDay.findUnique({ where: { id } });
   if (!day) return { ok: false, error: "Work-free day not found." };
   await prisma.workFreeDay.delete({ where: { id } });
-  await logActivity(`${guard.user.name} removed the work-free mark on ${formatDay(day.date)}.`, guard.user.id);
+  await logActivity(
+    day.working
+      ? `${guard.user.name} set ${formatDay(day.date)} back to a work-free Sunday.`
+      : `${guard.user.name} removed the work-free mark on ${formatDay(day.date)}.`,
+    guard.user.id
+  );
   revalidatePath("/daily-record");
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+/** Sundays are work-free by default — this marks one as a working day, so it must be recorded like any other day. */
+export async function markSundayWorking(date: string): Promise<{ ok: boolean; error?: string }> {
+  const guard = await requireRoleSafe(["ADMIN", "SUPER_ADMIN"]);
+  if (!guard.ok) return { ok: false, error: guard.error };
+  const user = guard.user;
+  if (!/^d{4}-d{2}-d{2}$/.test(date) || !isSunday(date)) return { ok: false, error: "Only Sundays are work-free by default." };
+  await prisma.workFreeDay.upsert({
+    where: { date },
+    create: { date, working: true, createdById: user.id },
+    update: { working: true, reason: null, createdById: user.id },
+  });
+  await logActivity(`${user.name} marked Sunday ${formatDay(date)} as a working day.`, user.id);
+  revalidatePath("/daily-record");
+  revalidatePath("/settings");
   return { ok: true };
 }
 

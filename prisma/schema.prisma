@@ -251,6 +251,8 @@ model WorkFreeDay {
   id          String   @id @default(cuid())
   date        String   @unique // 'YYYY-MM-DD'
   reason      String?
+  /// true = a Sunday (free by default) that was a working day after all.
+  working     Boolean  @default(false)
   createdById String
   createdBy   User     @relation(fields: [createdById], references: [id])
   createdAt   DateTime @default(now())
