@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
 import { requireRoleSafe } from "@/lib/auth-helpers";
 import { logActivity } from "@/lib/activity";
 import { packerPhoneSchema, packerSmsSchema } from "@/lib/validation/packer";
-import { isSmsConfigured, sendSms, sendPackerPaidSms } from "@/lib/sms";
+import { isSmsConfigured, sendSms, sendPackerPaidSms, packerPaidSmsText } from "@/lib/sms";
+import { recordMessage, errorText } from "@/lib/messageLog";
 import { notifyReviewers } from "@/lib/push";
 import { runWeeklyPackerPaySms } from "@/lib/packerPaySms";
 import { getPackerTotalsMap } from "@/lib/packerPay";
@@ -91,11 +92,25 @@ export async function sendPackerSms(packerId: string, input: unknown): Promise<S
   if (!packer) return { ok: false, error: "Packer not found." };
   if (!packer.phone) return { ok: false, error: `"${packer.name}" has no phone number on file.` };
 
+  const logBase = {
+    channel: "SMS" as const,
+    kind: "DIRECT" as const,
+    packerId: packer.id,
+    recipientName: packer.name,
+    to: packer.phone,
+    body: parsed.data.message,
+    sentById: user.id,
+  };
   try {
     await sendSms(packer.phone, parsed.data.message);
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Could not send SMS" };
+    const error = errorText(err, "Could not send SMS");
+    await recordMessage({ ...logBase, error });
+    revalidatePath("/messages");
+    return { ok: false, error };
   }
+  await recordMessage({ ...logBase, error: null });
+  revalidatePath("/messages");
 
   await logActivity(`${user.name} sent an SMS to packer "${packer.name}".`, user.id);
   return { ok: true };
@@ -124,7 +139,7 @@ export async function sendWeeklyPackerPaySmsNow(): Promise<SendWeeklyPackerPaySm
     };
   }
 
-  const { sent, failed, skipped } = await runWeeklyPackerPaySms();
+  const { sent, failed, skipped } = await runWeeklyPackerPaySms(user.id);
   await logActivity(
     `${user.name} sent the weekly packer pay SMS (${sent} sent${failed ? `, ${failed} failed` : ""}).`,
     user.id
@@ -182,10 +197,24 @@ export async function payPackerAmount(packerId: string, amount: number): Promise
   );
 
   if (packer.phone && isSmsConfigured()) {
+    const paidLog = {
+      channel: "SMS" as const,
+      kind: "PAYMENT" as const,
+      packerId: packer.id,
+      recipientName: packer.name,
+      to: packer.phone,
+      sentById: admin.id,
+    };
     try {
-      await sendPackerPaidSms({ to: packer.phone, packerName: packer.name, amount });
-    } catch {
+      const body = await sendPackerPaidSms({ to: packer.phone, packerName: packer.name, amount });
+      await recordMessage({ ...paidLog, body, error: null });
+    } catch (err) {
       // Payment is already recorded — an SMS failure shouldn't undo it or block the admin's flow.
+      await recordMessage({
+        ...paidLog,
+        body: packerPaidSmsText({ packerName: packer.name, amount }),
+        error: errorText(err, "Could not send SMS"),
+      });
     }
   }
 

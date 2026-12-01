@@ -36,6 +36,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/salary", label: "Staff", icon: "💰", approverOnly: true },
       { href: "/packers", label: "Packers", icon: "📦", hiddenFromSalesStaff: true },
       { href: "/customers", label: "Customers", icon: "👥", hiddenFromSalesStaff: true },
+      { href: "/messages", label: "Messages", icon: "✉️", staffOrAboveOnly: true },
     ],
   },
   {

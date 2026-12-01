@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireRoleSafe } from "@/lib/auth-helpers";
 import { logActivity } from "@/lib/activity";
 import { isSmsConfigured, sendSms } from "@/lib/sms";
+import { recordMessage, errorText } from "@/lib/messageLog";
 import { timeOfDayGreeting } from "@/lib/greeting";
 import { formatMoney } from "@/lib/money";
 import { staffSalarySettingsSchema, staffSmsSchema } from "@/lib/validation/salary";
@@ -41,11 +42,25 @@ export async function sendStaffSms(userId: string, input: unknown): Promise<Send
   if (!target) return { ok: false, error: "Staff member not found." };
   if (!target.phone) return { ok: false, error: `"${target.name}" has no phone number on file.` };
 
+  const logBase = {
+    channel: "SMS" as const,
+    kind: "DIRECT" as const,
+    staffId: target.id,
+    recipientName: target.name,
+    to: target.phone,
+    body: parsed.data.message,
+    sentById: admin.id,
+  };
   try {
     await sendSms(target.phone, parsed.data.message);
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Could not send SMS" };
+    const error = errorText(err, "Could not send SMS");
+    await recordMessage({ ...logBase, error });
+    revalidatePath("/messages");
+    return { ok: false, error };
   }
+  await recordMessage({ ...logBase, error: null });
+  revalidatePath("/messages");
 
   await logActivity(`${admin.name} sent an SMS to staff member "${target.name}".`, admin.id);
   return { ok: true };
@@ -128,13 +143,22 @@ async function markOnePaid(
   );
 
   if (target.phone && isSmsConfigured()) {
+    const body = `${timeOfDayGreeting()} ${target.name}, your salary of ${formatMoney(target.salaryAmount)} for ${period} has been paid. Thank you - Cusica Intl`;
+    const paidLog = {
+      channel: "SMS" as const,
+      kind: "PAYMENT" as const,
+      staffId: target.id,
+      recipientName: target.name,
+      to: target.phone,
+      body,
+      sentById: admin.id,
+    };
     try {
-      await sendSms(
-        target.phone,
-        `${timeOfDayGreeting()} ${target.name}, your salary of ${formatMoney(target.salaryAmount)} for ${period} has been paid. Thank you - Cusica Intl`
-      );
-    } catch {
+      await sendSms(target.phone, body);
+      await recordMessage({ ...paidLog, error: null });
+    } catch (err) {
       // Payment is already recorded — an SMS failure shouldn't undo it or block the admin's flow.
+      await recordMessage({ ...paidLog, error: errorText(err, "Could not send SMS") });
     }
   }
 

@@ -9,8 +9,9 @@ import { getApprovedRecordsSorted, getAllApprovedRecordsEverSorted } from "@/lib
 import { computeIncentiveData, weeklyThresholdBonus } from "@/lib/incentives";
 import { currentWeekKey } from "@/lib/week";
 import { getWeeklyIncentiveSettings, getEmailTemplateSettings } from "@/lib/settings";
-import { isEmailConfigured, sendWeeklyCustomerEmail } from "@/lib/mail";
-import { isSmsConfigured, sendWeeklyCustomerSms, sendSms } from "@/lib/sms";
+import { isEmailConfigured, sendWeeklyCustomerEmail, weeklyCustomerEmailContent } from "@/lib/mail";
+import { isSmsConfigured, sendWeeklyCustomerSms, weeklyCustomerSmsText, sendSms } from "@/lib/sms";
+import { recordMessage, errorText } from "@/lib/messageLog";
 
 export async function createCustomer(input: unknown) {
   const guard = await requireRoleSafe(["ADMIN_STAFF", "ADMIN", "SUPER_ADMIN"]);
@@ -153,11 +154,25 @@ export async function sendCustomerSms(customerId: string, input: unknown): Promi
     return { ok: false, error: `"${customer.name}" has no phone number on file.` };
   }
 
+  const logBase = {
+    channel: "SMS" as const,
+    kind: "DIRECT" as const,
+    customerId: customer.id,
+    recipientName: customer.name,
+    to: customer.phone,
+    body: parsed.data.message,
+    sentById: user.id,
+  };
   try {
     await sendSms(customer.phone, parsed.data.message);
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Could not send SMS" };
+    const error = errorText(err, "Could not send SMS");
+    await recordMessage({ ...logBase, error });
+    revalidatePath("/messages");
+    return { ok: false, error };
   }
+  await recordMessage({ ...logBase, error: null });
+  revalidatePath("/messages");
 
   await logActivity(`${user.name} sent an SMS to "${customer.name}".`, user.id);
   return { ok: true };
@@ -226,50 +241,79 @@ async function sendWeeklyEmails(
   entries: WeeklyMailEntry[],
   weeklySettings: WeeklySettings,
   weekKey: string,
-  template: Awaited<ReturnType<typeof getEmailTemplateSettings>>
+  template: Awaited<ReturnType<typeof getEmailTemplateSettings>>,
+  sentById: string
 ) {
   let sent = 0;
   let failed = 0;
   for (const entry of entries) {
     if (!entry.email) continue;
+    const emailLog = {
+      channel: "EMAIL" as const,
+      kind: "WEEKLY" as const,
+      customerId: entry.customerId,
+      recipientName: entry.name,
+      to: entry.email,
+      sentById,
+    };
+    const mailPayload = {
+      to: entry.email,
+      customerName: entry.name,
+      weeklyBags: entry.weeklyBags,
+      yearlyBags: entry.yearlyBags,
+      qualifies: entry.qualifies,
+      threshold: weeklySettings.customerWeeklyThreshold,
+      bonus: entry.bonus,
+      weekKey,
+      template,
+    };
     try {
-      await sendWeeklyCustomerEmail({
-        to: entry.email,
-        customerName: entry.name,
-        weeklyBags: entry.weeklyBags,
-        yearlyBags: entry.yearlyBags,
-        qualifies: entry.qualifies,
-        threshold: weeklySettings.customerWeeklyThreshold,
-        bonus: entry.bonus,
-        weekKey,
-        template,
-      });
+      const mail = await sendWeeklyCustomerEmail(mailPayload);
       await prisma.mailLog.create({ data: { customerId: entry.customerId, weekKey } });
+      await recordMessage({ ...emailLog, subject: mail.subject, body: mail.text, error: null });
       sent += 1;
-    } catch {
+    } catch (err) {
+      const content = weeklyCustomerEmailContent(mailPayload);
+      await recordMessage({
+        ...emailLog,
+        subject: content.subject,
+        body: content.text,
+        error: errorText(err, "Could not send email"),
+      });
       failed += 1;
     }
   }
   return { sent, failed };
 }
 
-async function sendWeeklySms(entries: WeeklyMailEntry[], weeklySettings: WeeklySettings) {
+async function sendWeeklySms(entries: WeeklyMailEntry[], weeklySettings: WeeklySettings, sentById: string) {
   let smsSent = 0;
   let smsFailed = 0;
   for (const entry of entries) {
     if (!entry.phone) continue;
+    const payload = {
+      to: entry.phone,
+      customerName: entry.name,
+      weeklyBags: entry.weeklyBags,
+      yearlyBags: entry.yearlyBags,
+      qualifies: entry.qualifies,
+      threshold: weeklySettings.customerWeeklyThreshold,
+      bonus: entry.bonus,
+    };
+    const smsLog = {
+      channel: "SMS" as const,
+      kind: "WEEKLY" as const,
+      customerId: entry.customerId,
+      recipientName: entry.name,
+      to: entry.phone,
+      sentById,
+    };
     try {
-      await sendWeeklyCustomerSms({
-        to: entry.phone,
-        customerName: entry.name,
-        weeklyBags: entry.weeklyBags,
-        yearlyBags: entry.yearlyBags,
-        qualifies: entry.qualifies,
-        threshold: weeklySettings.customerWeeklyThreshold,
-        bonus: entry.bonus,
-      });
+      const body = await sendWeeklyCustomerSms(payload);
+      await recordMessage({ ...smsLog, body, error: null });
       smsSent += 1;
-    } catch {
+    } catch (err) {
+      await recordMessage({ ...smsLog, body: weeklyCustomerSmsText(payload), error: errorText(err, "Could not send SMS") });
       smsFailed += 1;
     }
   }
@@ -314,14 +358,15 @@ export async function sendWeeklyMailNow(customerIds?: string[]): Promise<SendWee
     return { ok: false, sent: 0, failed: 0, smsSent: 0, smsFailed: 0, error: "No customers selected." };
   }
 
-  const { sent, failed } = emailOn ? await sendWeeklyEmails(entries, weeklySettings, weekKey, template) : { sent: 0, failed: 0 };
-  const { smsSent, smsFailed } = smsOn ? await sendWeeklySms(entries, weeklySettings) : { smsSent: 0, smsFailed: 0 };
+  const { sent, failed } = emailOn ? await sendWeeklyEmails(entries, weeklySettings, weekKey, template, user.id) : { sent: 0, failed: 0 };
+  const { smsSent, smsFailed } = smsOn ? await sendWeeklySms(entries, weeklySettings, user.id) : { smsSent: 0, smsFailed: 0 };
 
   await logActivity(
     `${user.name} sent the weekly customer mail (${sent} sent${failed ? `, ${failed} failed` : ""}) and SMS (${smsSent} sent${smsFailed ? `, ${smsFailed} failed` : ""}).`,
     user.id
   );
   revalidatePath("/customers");
+  revalidatePath("/messages");
   return { ok: true, sent, failed, smsSent, smsFailed };
 }
 
@@ -353,12 +398,13 @@ export async function sendWeeklySmsNow(customerIds?: string[]): Promise<SendWeek
   if (entries.length === 0) {
     return { ok: false, smsSent: 0, smsFailed: 0, error: "No customers selected." };
   }
-  const { smsSent, smsFailed } = await sendWeeklySms(entries, weeklySettings);
+  const { smsSent, smsFailed } = await sendWeeklySms(entries, weeklySettings, user.id);
 
   await logActivity(
     `${user.name} sent the weekly customer SMS (${smsSent} sent${smsFailed ? `, ${smsFailed} failed` : ""}).`,
     user.id
   );
   revalidatePath("/customers");
+  revalidatePath("/messages");
   return { ok: true, smsSent, smsFailed };
 }

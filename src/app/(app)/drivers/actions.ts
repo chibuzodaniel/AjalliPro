@@ -9,6 +9,7 @@ import { logActivity } from "@/lib/activity";
 import { notifyReviewers, sendPushToUsers } from "@/lib/push";
 import { driverSchema, driverPricingSchema, driverDetailsSchema, driverSmsSchema } from "@/lib/validation/driver";
 import { isSmsConfigured, sendSms } from "@/lib/sms";
+import { recordMessage, errorText } from "@/lib/messageLog";
 
 export async function createDriver(input: unknown) {
   const guard = await requireRoleSafe(["ADMIN_STAFF", "ADMIN", "SUPER_ADMIN"]);
@@ -155,11 +156,25 @@ export async function sendDriverSms(driverId: string, input: unknown): Promise<S
     return { ok: false, error: `"${driver.name}" has no phone number on file.` };
   }
 
+  const logBase = {
+    channel: "SMS" as const,
+    kind: "DIRECT" as const,
+    driverId: driver.id,
+    recipientName: driver.name,
+    to: driver.phone,
+    body: parsed.data.message,
+    sentById: user.id,
+  };
   try {
     await sendSms(driver.phone, parsed.data.message);
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Could not send SMS" };
+    const error = errorText(err, "Could not send SMS");
+    await recordMessage({ ...logBase, error });
+    revalidatePath("/messages");
+    return { ok: false, error };
   }
+  await recordMessage({ ...logBase, error: null });
+  revalidatePath("/messages");
 
   await logActivity(`${user.name} sent an SMS to "${driver.name}".`, user.id);
   return { ok: true };

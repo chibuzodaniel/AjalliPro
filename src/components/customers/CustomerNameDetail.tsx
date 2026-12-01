@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Modal from "@/components/ui/Modal";
+import MessageHistory from "@/components/messages/MessageHistory";
 import { formatMoney } from "@/lib/money";
 import { updateCustomerDetails } from "@/app/(app)/customers/actions";
 
@@ -162,6 +163,7 @@ export default function CustomerNameDetail({
                 Edit details
               </button>
             )}
+            {canEdit && open && <MessageHistory target={{ customerId }} />}
           </div>
         )}
       </Modal>

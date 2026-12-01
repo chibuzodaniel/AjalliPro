@@ -64,6 +64,8 @@ model User {
   workFreeDaysMarked   WorkFreeDay[]
   dailyRecordsTrashed  TrashedDailyRecord[] @relation("TrashedDailyRecordDeletedBy")
   dailyRecordsRestored TrashedDailyRecord[] @relation("TrashedDailyRecordRestoredBy")
+  messagesSent         MessageLog[] @relation("MessageLogSentBy")
+  messagesReceived     MessageLog[] @relation("MessageLogStaff")
 }
 
 model PushSubscription {
@@ -190,6 +192,7 @@ model Packer {
   productionLines ProductionLine[]
   expenseItems    ExpenseItem[]
   payments        PackerPayment[]
+  messages        MessageLog[]
 }
 
 /**
@@ -273,6 +276,7 @@ model Driver {
 
   sales           DriverSale[]
   incentiveAwards IncentiveAward[]
+  messages        MessageLog[]
 }
 
 model DriverSale {
@@ -334,6 +338,7 @@ model Customer {
   driverSalesAsCustomer  DriverSale[]     @relation("DriverSaleCustomer")
   truckDeliveries        TruckDelivery[]
   mailLogs               MailLog[]
+  messages               MessageLog[]
   incentiveAwards        IncentiveAward[]
 }
 
@@ -399,6 +404,39 @@ model MailLog {
 
   @@index([customerId])
   @@index([weekKey])
+}
+
+/// Every SMS/email sent to a customer or driver — the message history.
+model MessageLog {
+  id            String    @id @default(cuid())
+  channel       String // SMS | EMAIL
+  kind          String // DIRECT | ANNOUNCEMENT | WEEKLY | PAYMENT
+  recipientType String // CUSTOMER | DRIVER | PACKER | STAFF
+  customerId    String?
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  driverId      String?
+  driver        Driver?   @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  packerId      String?
+  packer        Packer?   @relation(fields: [packerId], references: [id], onDelete: SetNull)
+  staffId       String?
+  staff         User?     @relation("MessageLogStaff", fields: [staffId], references: [id], onDelete: SetNull)
+  recipientName String
+  to            String
+  subject       String?
+  body          String
+  status        String // SENT | FAILED
+  error         String?
+  sentById      String?
+  sentBy        User?     @relation("MessageLogSentBy", fields: [sentById], references: [id], onDelete: SetNull)
+  /// Set on a failed message once it has been retried (the retry is its own row).
+  retriedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([driverId, createdAt])
+  @@index([packerId, createdAt])
+  @@index([staffId, createdAt])
+  @@index([createdAt])
 }
 
 model IncentiveTier {

@@ -3,7 +3,9 @@
 import { prisma } from "@/lib/prisma";
 import { requireRoleSafe } from "@/lib/auth-helpers";
 import { logActivity } from "@/lib/activity";
+import { revalidatePath } from "next/cache";
 import { isSmsConfigured, sendSms } from "@/lib/sms";
+import { recordMessage, errorText } from "@/lib/messageLog";
 import { timeOfDayGreeting } from "@/lib/greeting";
 import { announcementSchema } from "@/lib/validation/announcement";
 
@@ -15,7 +17,12 @@ export interface AnnouncementResult {
   error?: string;
 }
 
-type Recipient = { name: string; phone: string | null };
+type RecipientType = "STAFF" | "DRIVER" | "CUSTOMER" | "PACKER";
+type Recipient = { id: string; name: string; phone: string | null; type: RecipientType };
+const withType =
+  (type: RecipientType) =>
+  (rows: { id: string; name: string; phone: string | null }[]): Recipient[] =>
+    rows.map((r) => ({ ...r, type }));
 
 const AUDIENCE_LABEL: Record<string, string> = {
   STAFF: "Staff",
@@ -28,13 +35,13 @@ const AUDIENCE_LABEL: Record<string, string> = {
 async function fetchAudience(audience: "STAFF" | "DRIVERS" | "CUSTOMERS" | "PACKERS"): Promise<Recipient[]> {
   switch (audience) {
     case "STAFF":
-      return prisma.user.findMany({ select: { name: true, phone: true } });
+      return prisma.user.findMany({ select: { id: true, name: true, phone: true } }).then(withType("STAFF"));
     case "DRIVERS":
-      return prisma.driver.findMany({ select: { name: true, phone: true } });
+      return prisma.driver.findMany({ select: { id: true, name: true, phone: true } }).then(withType("DRIVER"));
     case "CUSTOMERS":
-      return prisma.customer.findMany({ select: { name: true, phone: true } });
+      return prisma.customer.findMany({ select: { id: true, name: true, phone: true } }).then(withType("CUSTOMER"));
     case "PACKERS":
-      return prisma.packer.findMany({ select: { name: true, phone: true } });
+      return prisma.packer.findMany({ select: { id: true, name: true, phone: true } }).then(withType("PACKER"));
   }
 }
 
@@ -42,16 +49,23 @@ async function fetchOne(
   type: "STAFF" | "DRIVER" | "CUSTOMER" | "PACKER",
   id: string
 ): Promise<Recipient | null> {
+  const select = { id: true, name: true, phone: true } as const;
+  let row: { id: string; name: string; phone: string | null } | null;
   switch (type) {
     case "STAFF":
-      return prisma.user.findUnique({ where: { id }, select: { name: true, phone: true } });
+      row = await prisma.user.findUnique({ where: { id }, select });
+      break;
     case "DRIVER":
-      return prisma.driver.findUnique({ where: { id }, select: { name: true, phone: true } });
+      row = await prisma.driver.findUnique({ where: { id }, select });
+      break;
     case "CUSTOMER":
-      return prisma.customer.findUnique({ where: { id }, select: { name: true, phone: true } });
+      row = await prisma.customer.findUnique({ where: { id }, select });
+      break;
     case "PACKER":
-      return prisma.packer.findUnique({ where: { id }, select: { name: true, phone: true } });
+      row = await prisma.packer.findUnique({ where: { id }, select });
+      break;
   }
+  return row ? { ...row, type } : null;
 }
 
 function personalize(message: string, recipientName: string): string {
@@ -107,10 +121,25 @@ export async function sendAnnouncement(input: unknown): Promise<AnnouncementResu
       skipped++;
       continue;
     }
+    const body = personalize(message, r.name);
+    const logBase = {
+      channel: "SMS" as const,
+      kind: (audience === "INDIVIDUAL" ? "DIRECT" : "ANNOUNCEMENT") as "DIRECT" | "ANNOUNCEMENT",
+      customerId: r.type === "CUSTOMER" ? r.id : null,
+      driverId: r.type === "DRIVER" ? r.id : null,
+      packerId: r.type === "PACKER" ? r.id : null,
+      staffId: r.type === "STAFF" ? r.id : null,
+      recipientName: r.name,
+      to: r.phone,
+      body,
+      sentById: admin.id,
+    };
     try {
-      await sendSms(r.phone, personalize(message, r.name));
+      await sendSms(r.phone, body);
+      await recordMessage({ ...logBase, error: null });
       sent++;
-    } catch {
+    } catch (err) {
+      await recordMessage({ ...logBase, error: errorText(err, "Could not send SMS") });
       failed++;
     }
   }
@@ -120,5 +149,6 @@ export async function sendAnnouncement(input: unknown): Promise<AnnouncementResu
     admin.id
   );
 
+  revalidatePath("/messages");
   return { ok: true, sent, failed, skipped };
 }
