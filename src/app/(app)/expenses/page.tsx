@@ -16,6 +16,9 @@ import PackerPaymentControl from "@/components/packers/PackerPaymentControl";
 import PackerPaymentHistory from "@/components/packers/PackerPaymentHistory";
 import SalaryPaymentControl from "@/components/salary/SalaryPaymentControl";
 import SalaryPaymentHistory from "@/components/salary/SalaryPaymentHistory";
+import ExpenseDateFilter from "@/components/expenses/ExpenseDateFilter";
+import ExportExpensesPdfButton, { type ExpenseExportRow } from "@/components/expenses/ExportExpensesPdfButton";
+import { formatDay } from "@/lib/week";
 
 function groupQtyByPeriod(
   entries: { date: string; qty: number }[],
@@ -58,13 +61,43 @@ function parseStatus(value: string | undefined): StatusFilter {
   return value === "paid" || value === "all" ? value : "unpaid";
 }
 
+function parseDate(value: string | undefined): string {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+}
+
+/** 'YYYY-MM-DD' of a timestamp in Lagos time. */
+function lagosDate(d: Date): string {
+  return d.toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
+}
+
+function qtyText(rollsKg: number | null, bundles: number | null): string {
+  if (rollsKg != null) return `${rollsKg.toFixed(1)} kg`;
+  if (bundles != null) return `${bundles.toFixed(1)} bundle${bundles === 1 ? "" : "s"}`;
+  return "—";
+}
+
 export default async function ExpensesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; from?: string; to?: string }>;
 }) {
   const sp = await searchParams;
   const status = parseStatus(sp.status);
+  // Optional date range — searches expense lines by their daily record's date.
+  let from = parseDate(sp.from);
+  let to = parseDate(sp.to);
+  if (from && to && from > to) [from, to] = [to, from];
+  const ranged = !!(from || to);
+  const dateFilter = ranged ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {};
+  // Payments are timestamps — the range covers whole days in Lagos time (UTC+1).
+  const paidAtFilter = ranged
+    ? {
+        paidAt: {
+          ...(from ? { gte: new Date(`${from}T00:00:00+01:00`) } : {}),
+          ...(to ? { lte: new Date(`${to}T23:59:59.999+01:00`) } : {}),
+        },
+      }
+    : {};
   const user = await getCurrentUser();
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
   const canRecordPayment = user ? canViewExpenses(user.role) : false;
@@ -77,11 +110,11 @@ export default async function ExpensesPage({
   const period = today.slice(0, 7);
   const payrollDue = isLastDayOfMonth(today);
 
-  const [items, allTotals, unpaidCount, rollsEntriesRaw, packingBagsEntriesRaw, packers, packerTotalsMap, staff, paymentsThisPeriod] =
+  const [items, allTotals, unpaidCount, rollsEntriesRaw, packingBagsEntriesRaw, packers, packerTotalsMap, staff, paymentsThisPeriod, packerPaymentsInRange, salaryPaymentsInRange] =
     await Promise.all([
       prisma.expenseItem.findMany({
         where: {
-          dailyRecord: { status: "APPROVED" },
+          dailyRecord: { status: "APPROVED", ...dateFilter },
           ...(status === "all" ? {} : { paid: status === "paid" }),
         },
         include: { dailyRecord: true, paidBy: true, _count: { select: { payments: true } } },
@@ -104,13 +137,29 @@ export default async function ExpensesPage({
       getPackerTotalsMap(),
       canSeeSalary ? prisma.user.findMany({ where: { payrollEnabled: true, salaryAmount: { gt: 0 } } }) : Promise.resolve([]),
       canSeeSalary ? prisma.salaryPayment.findMany({ where: { period } }) : Promise.resolve([]),
+      // In a date search, packer pay and salaries show as the payments made in that range
+      // (what they're owed overall isn't tied to a day).
+      ranged && status !== "unpaid"
+        ? prisma.packerPayment.findMany({
+            where: paidAtFilter,
+            include: { packer: { select: { name: true } }, paidBy: { select: { name: true } } },
+            orderBy: { paidAt: "desc" },
+          })
+        : Promise.resolve([]),
+      ranged && status !== "unpaid" && canSeeSalary
+        ? prisma.salaryPayment.findMany({
+            where: paidAtFilter,
+            include: { user: { select: { name: true, role: true } }, paidBy: { select: { name: true } } },
+            orderBy: { paidAt: "desc" },
+          })
+        : Promise.resolve([]),
     ]);
 
   // Packer pay isn't per-day expense lines any more (see PackerPayment) — it's
   // folded into this page as one consolidated row per packer, filtered by the
   // same paid/unpaid/all tabs as everything else, so it shows up here without
   // being counted twice against any real ExpenseItem.
-  const packerRows = packers
+  const packerRows = (ranged ? [] : packers)
     .map((p) => ({ packer: p, totals: packerTotalsMap.get(p.id) ?? { bags: 0, earned: 0, paid: 0, balanceAdjustment: 0, owing: 0 } }))
     .filter(({ totals }) => totals.earned > 0)
     .filter(({ totals }) => (status === "all" ? true : status === "paid" ? totals.owing <= 0 : totals.owing > 0));
@@ -125,9 +174,11 @@ export default async function ExpensesPage({
   const recognizedSalaryStaff = staff.filter(
     (s) => (s.role !== "SUPER_ADMIN" || isSuperAdmin) && (paymentByUserId.has(s.id) || payrollDue)
   );
-  const salaryRows = recognizedSalaryStaff
+  const salaryRows = (ranged ? [] : recognizedSalaryStaff)
     .map((s) => ({ staffUser: s, payment: paymentByUserId.get(s.id) ?? null }))
     .filter(({ payment }) => (status === "all" ? true : status === "paid" ? payment !== null : payment === null));
+
+  const visibleSalaryPayments = salaryPaymentsInRange.filter((p) => p.user.role !== "SUPER_ADMIN" || isSuperAdmin);
 
   const packerAmount = [...packerTotalsMap.values()].reduce((s, t) => s + t.earned, 0);
   const packerPaid = [...packerTotalsMap.values()].reduce((s, t) => s + t.paid, 0);
@@ -231,6 +282,38 @@ export default async function ExpensesPage({
             </tr>
           );
         })}
+        {packerPaymentsInRange.map((p) => (
+          <tr key={`packer-payment-${p.id}`}>
+            <td>{lagosDate(p.paidAt)}</td>
+            <td>Packer payment — {p.packer.name}</td>
+            <td>{formatMoney(p.amount)}</td>
+            <td>—</td>
+            <td>{formatMoney(p.amount)}</td>
+            <td>{formatMoney(0)}</td>
+            <td>
+              <Pill status="APPROVED">paid</Pill>
+            </td>
+            <td>{p.paidBy.name}</td>
+            <td></td>
+          </tr>
+        ))}
+        {visibleSalaryPayments.map((p) => (
+          <tr key={`salary-payment-${p.id}`}>
+            <td>{lagosDate(p.paidAt)}</td>
+            <td>
+              Salary ({p.period}) — {p.user.name}
+            </td>
+            <td>{formatMoney(p.amount)}</td>
+            <td>—</td>
+            <td>{formatMoney(p.amount)}</td>
+            <td>{formatMoney(0)}</td>
+            <td>
+              <Pill status="APPROVED">paid</Pill>
+            </td>
+            <td>{p.paidBy.name}</td>
+            <td></td>
+          </tr>
+        ))}
         {items.map((item) => {
           const remaining = item.amount - item.amountPaid;
           const pillStatus = item.paid ? "APPROVED" : item.amountPaid > 0 ? "PENDING" : "REJECTED";
@@ -271,7 +354,77 @@ export default async function ExpensesPage({
     </table>
   );
 
-  const totalRowCount = packerRows.length + salaryRows.length + items.length;
+  const totalRowCount =
+    packerRows.length + salaryRows.length + packerPaymentsInRange.length + visibleSalaryPayments.length + items.length;
+
+  // Exactly what the table shows, for the PDF export.
+  const exportRows: ExpenseExportRow[] = [
+    ...packerRows.map(({ packer, totals }) => ({
+      date: "Ongoing",
+      description: `Packer pay — ${packer.name}`,
+      qty: `${totals.bags} bags`,
+      amount: totals.earned,
+      paid: totals.paid,
+      remaining: Math.max(0, totals.owing),
+      status: totals.owing <= 0 ? "paid" : totals.paid > 0 ? "partial" : "unpaid",
+      paidBy: "—",
+    })),
+    ...salaryRows.map(({ staffUser, payment }) => ({
+      date: period,
+      description: `Salary — ${staffUser.name}`,
+      qty: "—",
+      amount: staffUser.salaryAmount,
+      paid: payment?.amount ?? 0,
+      remaining: Math.max(0, staffUser.salaryAmount - (payment?.amount ?? 0)),
+      status: payment ? "paid" : "unpaid",
+      paidBy: "—",
+    })),
+    ...packerPaymentsInRange.map((p) => ({
+      date: lagosDate(p.paidAt),
+      description: `Packer payment — ${p.packer.name}`,
+      qty: "—",
+      amount: p.amount,
+      paid: p.amount,
+      remaining: 0,
+      status: "paid",
+      paidBy: p.paidBy.name,
+    })),
+    ...visibleSalaryPayments.map((p) => ({
+      date: lagosDate(p.paidAt),
+      description: `Salary (${p.period}) — ${p.user.name}`,
+      qty: "—",
+      amount: p.amount,
+      paid: p.amount,
+      remaining: 0,
+      status: "paid",
+      paidBy: p.paidBy.name,
+    })),
+    ...items.map((item) => ({
+      date: item.dailyRecord.date,
+      description: item.description,
+      qty: qtyText(item.rollsKg, item.packingBagsBundles),
+      amount: item.amount,
+      paid: item.amountPaid,
+      remaining: item.amount - item.amountPaid,
+      status: item.paid ? "paid" : item.amountPaid > 0 ? "partial" : "unpaid",
+      paidBy: item.paidBy ? item.paidBy.name : "—",
+    })),
+  ];
+  const rangeTotal = exportRows.reduce((s, r) => s + r.amount, 0);
+  const rangePaid = exportRows.reduce((s, r) => s + r.paid, 0);
+  const rangeRemaining = exportRows.reduce((s, r) => s + r.remaining, 0);
+  const rangeLabel = ranged
+    ? from && to
+      ? from === to
+        ? formatDay(from)
+        : `${formatDay(from)} to ${formatDay(to)}`
+      : from
+        ? `From ${formatDay(from)}`
+        : `Up to ${formatDay(to)}`
+    : "All dates";
+  const statusLabel = status === "all" ? "Paid and unpaid" : status === "paid" ? "Paid only" : "Unpaid only";
+  const fileName = `expenses_${from || "start"}_to_${to || todayISO()}_${status}.pdf`;
+  const dateQuery = [from ? `from=${from}` : "", to ? `to=${to}` : ""].filter(Boolean).join("&");
 
   return (
     <div>
@@ -310,10 +463,37 @@ export default async function ExpensesPage({
           {...packingBags}
         />
       </div>
+      <ExpenseDateFilter key={`${from}|${to}`} status={status} from={from} to={to} />
+      {ranged && (
+        <div className="card" style={{ marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 18, alignItems: "center" }}>
+          <div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Showing</div>
+            <b>{rangeLabel}</b>
+          </div>
+          <div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Total</div>
+            <b>{formatMoney(rangeTotal)}</b>
+          </div>
+          <div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Paid</div>
+            <b>{formatMoney(rangePaid)}</b>
+          </div>
+          <div>
+            <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Outstanding</div>
+            <b>{formatMoney(rangeRemaining)}</b>
+          </div>
+          <div className="hint" style={{ flexBasis: "100%", margin: 0 }}>
+            Expense lines are matched by their daily record&apos;s date. Packer pay and salaries show as the payments
+            made in this range{status === "unpaid" ? " (switch to Paid or All to see them)" : ""}. The cards above
+            stay all-time.
+          </div>
+        </div>
+      )}
       <RangeTabs
         basePath="/expenses"
         current={status}
         paramName="status"
+        extraQuery={dateQuery}
         options={[
           { value: "unpaid", label: "Unpaid" },
           { value: "paid", label: "Paid" },
@@ -321,11 +501,16 @@ export default async function ExpensesPage({
         ]}
       />
       <div className="card">
-        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <ExportExpensesPdfButton rows={exportRows} rangeLabel={rangeLabel} statusLabel={statusLabel} fileName={fileName} />
           <ViewAllModal title="All Expenses">{expensesTable}</ViewAllModal>
         </div>
         <div className="table-wrap">{expensesTable}</div>
-        {totalRowCount === 0 && <div className="empty">No {status === "all" ? "" : status} expenses.</div>}
+        {totalRowCount === 0 && (
+          <div className="empty">
+            No {status === "all" ? "" : status} expenses{ranged ? ` for ${rangeLabel}` : ""}.
+          </div>
+        )}
       </div>
     </div>
   );

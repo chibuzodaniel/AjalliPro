@@ -19,6 +19,8 @@
     "@prisma/client": "6.19.3",
     "bcryptjs": "^3.0.3",
     "chart.js": "^4.5.1",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
     "next": "16.3.1",
     "next-auth": "^4.24.15",
     "prisma": "6.19.3",
