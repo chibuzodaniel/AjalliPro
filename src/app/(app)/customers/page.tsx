@@ -14,16 +14,19 @@ import WeeklyMailGenerator from "@/components/customers/WeeklyMailGenerator";
 import ViewAllModal from "@/components/ui/ViewAllModal";
 import { formatMoney } from "@/lib/money";
 import { sendCustomerSms } from "./actions";
+import { getAllWalletBalances } from "@/lib/wallets";
 
 export default async function CustomersPage() {
   const user = await getCurrentUser();
-  const [customers, approvedRecords, allApprovedRecordsEver, weeklySettings, smsTemplates] = await Promise.all([
+  const [customers, approvedRecords, allApprovedRecordsEver, weeklySettings, smsTemplates, wallets] = await Promise.all([
     prisma.customer.findMany({ orderBy: { createdAt: "desc" } }),
     getApprovedRecordsSorted(),
     getAllApprovedRecordsEverSorted(),
     getWeeklyIncentiveSettings(),
     prisma.smsTemplate.findMany({ orderBy: { name: "asc" } }),
+    getAllWalletBalances(),
   ]);
+  const walletBalances = wallets.customers;
   // Weekly progress only reflects the current session (since the last archive);
   // yearly loyalty totals keep counting straight through an archive.
   const { customerWeekly } = computeIncentiveData(approvedRecords);
@@ -40,6 +43,7 @@ export default async function CustomersPage() {
           <th>Name</th>
           <th>Phone</th>
           <th>Price/bag (truck deliveries)</th>
+          <th>Wallet</th>
           <th>Weekly bags</th>
           <th>Yearly bags</th>
           <th>Bonus status</th>
@@ -71,6 +75,15 @@ export default async function CustomersPage() {
                   <CustomerPricingEditor customerId={c.id} pricePerBag={c.pricePerBag} />
                 ) : (
                   <span>{c.pricePerBag > 0 ? `${formatMoney(c.pricePerBag)}/bag` : "—"}</span>
+                )}
+              </td>
+              <td>
+                {walletBalances.has(c.id) ? (
+                  <b style={{ color: (walletBalances.get(c.id) ?? 0) > 0 ? "var(--green)" : "var(--text-faint)" }}>
+                    {formatMoney(walletBalances.get(c.id) ?? 0)}
+                  </b>
+                ) : (
+                  <span style={{ color: "var(--text-faint)" }}>—</span>
                 )}
               </td>
               <td>{wkBags}</td>

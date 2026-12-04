@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { computeWallets } from "./wallets";
 
 export interface BankAccountExpenseEntry {
   id: string;
@@ -11,6 +12,14 @@ export interface BankAccountExpenseEntry {
 export interface BankAccountCreditEntry {
   id: string;
   description: string;
+  amount: number;
+  createdAt: Date;
+  createdByName: string;
+}
+
+export interface WalletDepositEntry {
+  id: string;
+  ownerName: string;
   amount: number;
   createdAt: Date;
   createdByName: string;
@@ -31,6 +40,11 @@ export interface BankAccountWithBalance {
   totalCredits: number; // manual credits (BankAccountCredit) only
   credits: BankAccountCreditEntry[];
   salesDeposited: number; // every approved daily record's gross sales revenue, auto-deposited, since this account became the default — 0 for every other account
+  /** Customer/driver wallet deposits paid into this account — credited when added. */
+  walletDeposited: number;
+  walletDeposits: WalletDepositEntry[];
+  /** Default account only: sales since it became the default that were paid from a wallet (already counted as deposits). */
+  salesPaidFromWallets: number;
   dailyExpensesDebited: number; // approved daily records' expenses actually PAID (amountPaid, not the full owed amount) since this account became the default — never the backlog from before
 }
 
@@ -58,7 +72,7 @@ export interface BankAccountWithBalance {
  * not the money that was actually received or spent.
  */
 export async function getBankAccountsWithBalances(): Promise<BankAccountWithBalance[]> {
-  const [accounts, records, expenses, credits] = await Promise.all([
+  const [accounts, records, expenses, credits, walletDeposits] = await Promise.all([
     prisma.bankAccount.findMany({ orderBy: { createdAt: "asc" } }),
     prisma.dailyRecord.findMany({
       where: { status: "APPROVED", bankAccountId: { not: null } },
@@ -72,7 +86,30 @@ export async function getBankAccountsWithBalances(): Promise<BankAccountWithBala
       include: { createdBy: true },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.walletDeposit.findMany({
+      where: { bankAccountId: { not: null } },
+      include: {
+        createdBy: { select: { name: true } },
+        customer: { select: { name: true } },
+        driver: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
+
+  const walletDepositsByAccount = new Map<string, WalletDepositEntry[]>();
+  for (const d of walletDeposits) {
+    if (!d.bankAccountId) continue;
+    const list = walletDepositsByAccount.get(d.bankAccountId) ?? [];
+    list.push({
+      id: d.id,
+      ownerName: d.customer?.name ?? d.driver?.name ?? "—",
+      amount: d.amount,
+      createdAt: d.createdAt,
+      createdByName: d.createdBy.name,
+    });
+    walletDepositsByAccount.set(d.bankAccountId, list);
+  }
 
   const receivedByAccount = new Map<string, number>();
   const pendingByAccount = new Map<string, number>();
@@ -112,6 +149,7 @@ export async function getBankAccountsWithBalances(): Promise<BankAccountWithBala
         prisma.dailyRecord.findMany({
           where: { status: "APPROVED", createdAt: sinceDefault },
           select: {
+            id: true,
             factoryBags: true,
             factoryPricePerBag: true,
             pumpWaterAmount: true,
@@ -121,6 +159,10 @@ export async function getBankAccountsWithBalances(): Promise<BankAccountWithBala
         }),
       ])
     : [0, []];
+  // Sales paid from a customer's/driver's wallet were already counted when the
+  // deposit came in, so the default account doesn't take them in again.
+  const walletPaidByRecord = defaultAccount ? (await computeWallets()).walletPaidByRecord : new Map<string, number>();
+  const salesPaidFromWallets = salesRecordsSinceDefault.reduce((sum, r) => sum + (walletPaidByRecord.get(r.id) ?? 0), 0);
   const salesSinceDefault = salesRecordsSinceDefault.reduce((sum, r) => {
     const driverTotal = r.driverSales.reduce((s, d) => s + d.bags * d.pricePerBag, 0);
     const truckTotal = r.truckDeliveries.reduce((s, t) => s + t.bags * t.pricePerBag, 0);
@@ -134,7 +176,9 @@ export async function getBankAccountsWithBalances(): Promise<BankAccountWithBala
     const accountCredits = creditsByAccount.get(a.id) ?? [];
     const totalCredits = accountCredits.reduce((s, c) => s + c.amount, 0);
     const dailyExpensesDebited = isDefault ? dailyExpensesSinceDefault : 0;
-    const salesDeposited = isDefault ? salesSinceDefault : 0;
+    const salesDeposited = isDefault ? salesSinceDefault - salesPaidFromWallets : 0;
+    const accountWalletDeposits = walletDepositsByAccount.get(a.id) ?? [];
+    const walletDeposited = accountWalletDeposits.reduce((s, d) => s + d.amount, 0);
     const receivedAmount = isDefault ? 0 : receivedByAccount.get(a.id) ?? 0;
     const pendingAmount = isDefault ? 0 : pendingByAccount.get(a.id) ?? 0;
     return {
@@ -145,13 +189,17 @@ export async function getBankAccountsWithBalances(): Promise<BankAccountWithBala
       startingBalance: a.startingBalance,
       active: a.active,
       isDefaultExpenseAccount: a.isDefaultExpenseAccount,
-      balance: a.startingBalance + receivedAmount + salesDeposited + totalCredits - totalExpenses - dailyExpensesDebited,
+      balance:
+        a.startingBalance + receivedAmount + salesDeposited + walletDeposited + totalCredits - totalExpenses - dailyExpensesDebited,
       pendingAmount,
       totalExpenses,
       expenses: accountExpenses,
       totalCredits,
       credits: accountCredits,
       salesDeposited,
+      walletDeposited,
+      walletDeposits: accountWalletDeposits,
+      salesPaidFromWallets: isDefault ? salesPaidFromWallets : 0,
       dailyExpensesDebited,
     };
   });

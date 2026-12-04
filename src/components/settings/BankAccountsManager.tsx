@@ -57,6 +57,9 @@ export interface BankAccountRow {
   totalCredits: number;
   credits: BankAccountCreditRow[];
   salesDeposited: number;
+  walletDeposited: number;
+  walletDeposits: { id: string; ownerName: string; amount: number; createdAt: Date; createdByName: string }[];
+  salesPaidFromWallets: number;
   dailyExpensesDebited: number;
 }
 
@@ -384,6 +387,17 @@ function AccountRow({
           {account.totalCredits > 0 && (
             <div style={{ fontSize: 12.5, marginTop: 2, color: "var(--text-faint)" }}>
               {formatMoney(account.totalCredits)} added in manual credits
+            </div>
+          )}
+          {account.walletDeposited > 0 && (
+            <div style={{ fontSize: 12.5, marginTop: 2, color: "var(--text-faint)" }}>
+              {formatMoney(account.walletDeposited)} from customer/driver wallet deposits ({account.walletDeposits.length})
+            </div>
+          )}
+          {account.isDefaultExpenseAccount && account.salesPaidFromWallets > 0 && (
+            <div style={{ fontSize: 12.5, marginTop: 2, color: "var(--text-faint)" }}>
+              {formatMoney(account.salesPaidFromWallets)} of sales were paid from wallets, so they aren&apos;t
+              auto-deposited again
             </div>
           )}
           {account.isDefaultExpenseAccount && (

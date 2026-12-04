@@ -119,6 +119,13 @@ export async function deleteDriver(id: string): Promise<DeleteDriverResult> {
     };
   }
 
+  const walletDeposits = await prisma.walletDeposit.count({ where: { driverId: id } });
+  if (walletDeposits > 0) {
+    return {
+      ok: false,
+      error: `Can't delete "${driver.name}" — they have ${walletDeposits} wallet deposit${walletDeposits === 1 ? "" : "s"}. Remove the deposits first.`,
+    };
+  }
   await prisma.driver.delete({ where: { id } });
   await logActivity(`${user.name} deleted driver "${driver.name}".`, user.id);
   revalidatePath("/", "layout");

@@ -15,15 +15,18 @@ import ApproveRejectButtons from "@/components/shared/ApproveRejectButtons";
 import SendEntitySmsButton from "@/components/shared/SendEntitySmsButton";
 import ViewAllModal from "@/components/ui/ViewAllModal";
 import { approveDriver, rejectDriver, sendDriverSms } from "./actions";
+import { getAllWalletBalances } from "@/lib/wallets";
 
 export default async function DriversPage() {
   const user = await getCurrentUser();
-  const [drivers, approvedRecords, weeklySettings, smsTemplates] = await Promise.all([
+  const [drivers, approvedRecords, weeklySettings, smsTemplates, wallets] = await Promise.all([
     prisma.driver.findMany({ include: { createdBy: true }, orderBy: { createdAt: "desc" } }),
     getApprovedRecordsSorted(),
     getWeeklyIncentiveSettings(),
     prisma.smsTemplate.findMany({ orderBy: { name: "asc" } }),
+    getAllWalletBalances(),
   ]);
+  const walletBalances = wallets.drivers;
   const { driverWeekly } = computeIncentiveData(approvedRecords);
   const wk = currentWeekKey();
   const approver = user ? isApprover(user.role) : false;
@@ -37,6 +40,7 @@ export default async function DriversPage() {
           <th>Name</th>
           <th>Phone</th>
           <th>Price/bag &amp; loading fee/bag</th>
+          <th>Wallet</th>
           <th>Weekly bags</th>
           <th>Status</th>
           <th>Added by</th>
@@ -68,6 +72,15 @@ export default async function DriversPage() {
                   <span>
                     {formatMoney(d.pricePerBag)}/bag + {formatMoney(d.loadingFee)}/bag loading
                   </span>
+                )}
+              </td>
+              <td>
+                {walletBalances.has(d.id) ? (
+                  <b style={{ color: (walletBalances.get(d.id) ?? 0) > 0 ? "var(--green)" : "var(--text-faint)" }}>
+                    {formatMoney(walletBalances.get(d.id) ?? 0)}
+                  </b>
+                ) : (
+                  <span style={{ color: "var(--text-faint)" }}>—</span>
                 )}
               </td>
               <td>

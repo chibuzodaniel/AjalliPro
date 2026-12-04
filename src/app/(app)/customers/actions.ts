@@ -116,6 +116,13 @@ export async function deleteCustomer(id: string): Promise<DeleteCustomerResult> 
     };
   }
 
+  const walletDeposits = await prisma.walletDeposit.count({ where: { customerId: id } });
+  if (walletDeposits > 0) {
+    return {
+      ok: false,
+      error: `Can't delete "${customer.name}" — they have ${walletDeposits} wallet deposit${walletDeposits === 1 ? "" : "s"}. Remove the deposits first.`,
+    };
+  }
   await prisma.mailLog.deleteMany({ where: { customerId: id } });
   await prisma.customer.delete({ where: { id } });
   await logActivity(`${user.name} deleted customer "${customer.name}".`, user.id);

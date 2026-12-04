@@ -268,7 +268,7 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
     return { ok: false, error: "This is the primary Super Admin account and can't be deleted." };
   }
 
-  const [recordsCreated, recordsApproved, driversCreated, driversApproved, customersCreated, expensesMarkedPaid, workFreeMarked, recordsTrashed] =
+  const [recordsCreated, recordsApproved, driversCreated, driversApproved, customersCreated, expensesMarkedPaid, workFreeMarked, recordsTrashed, walletDepositsAdded] =
     await Promise.all([
       prisma.dailyRecord.count({ where: { createdById: userId } }),
       prisma.dailyRecord.count({ where: { approvedById: userId } }),
@@ -278,9 +278,10 @@ export async function deleteUser(userId: string): Promise<DeleteUserResult> {
       prisma.expenseItem.count({ where: { paidById: userId } }),
       prisma.workFreeDay.count({ where: { createdById: userId } }),
       prisma.trashedDailyRecord.count({ where: { deletedById: userId } }),
+      prisma.walletDeposit.count({ where: { createdById: userId } }),
     ]);
   const activityCount =
-    recordsCreated + recordsApproved + driversCreated + driversApproved + customersCreated + expensesMarkedPaid + workFreeMarked + recordsTrashed;
+    recordsCreated + recordsApproved + driversCreated + driversApproved + customersCreated + expensesMarkedPaid + workFreeMarked + recordsTrashed + walletDepositsAdded;
   if (activityCount > 0) {
     return {
       ok: false,
@@ -725,6 +726,14 @@ export async function deleteBankAccount(id: string): Promise<BankAccountResult> 
     return {
       ok: false,
       error: `Can't delete — ${usedCount} daily record${usedCount === 1 ? "" : "s"} already reference this account. Deactivate it instead.`,
+    };
+  }
+
+  const walletDepositCount = await prisma.walletDeposit.count({ where: { bankAccountId: id } });
+  if (walletDepositCount > 0) {
+    return {
+      ok: false,
+      error: `Can't delete — ${walletDepositCount} wallet deposit${walletDepositCount === 1 ? "" : "s"} went into this account. Deactivate it instead.`,
     };
   }
 

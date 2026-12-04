@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Modal from "@/components/ui/Modal";
 import MessageHistory from "@/components/messages/MessageHistory";
+import WalletPanel from "@/components/wallets/WalletPanel";
 import { formatMoney } from "@/lib/money";
 import { updateDriverDetails } from "@/app/(app)/drivers/actions";
 
@@ -135,6 +136,7 @@ export default function DriverNameDetail({
                 Edit details
               </button>
             )}
+            {canEdit && open && <WalletPanel owner={{ driverId }} />}
             {canEdit && open && <MessageHistory target={{ driverId }} />}
           </div>
         )}

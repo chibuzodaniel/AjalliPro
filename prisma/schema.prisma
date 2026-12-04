@@ -66,6 +66,7 @@ model User {
   dailyRecordsRestored TrashedDailyRecord[] @relation("TrashedDailyRecordRestoredBy")
   messagesSent         MessageLog[] @relation("MessageLogSentBy")
   messagesReceived     MessageLog[] @relation("MessageLogStaff")
+  walletDepositsAdded  WalletDeposit[]
 }
 
 model PushSubscription {
@@ -277,6 +278,7 @@ model Driver {
   sales           DriverSale[]
   incentiveAwards IncentiveAward[]
   messages        MessageLog[]
+  walletDeposits  WalletDeposit[]
 }
 
 model DriverSale {
@@ -338,6 +340,7 @@ model Customer {
   driverSalesAsCustomer  DriverSale[]     @relation("DriverSaleCustomer")
   truckDeliveries        TruckDelivery[]
   mailLogs               MailLog[]
+  walletDeposits         WalletDeposit[]
   messages               MessageLog[]
   incentiveAwards        IncentiveAward[]
 }
@@ -439,6 +442,28 @@ model MessageLog {
   @@index([createdAt])
 }
 
+/// Money a customer or driver paid in advance. Their wallet balance is
+/// worked out from these minus approved purchases, in date order — see lib/wallets.ts.
+model WalletDeposit {
+  id            String       @id @default(cuid())
+  customerId    String?
+  customer      Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  driverId      String?
+  driver        Driver?      @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  amount        Int
+  note          String?
+  /// The account the money went into (credited right away); null = cash, not banked.
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  createdById   String
+  createdBy     User         @relation(fields: [createdById], references: [id])
+  createdAt     DateTime     @default(now())
+
+  @@index([customerId])
+  @@index([driverId])
+  @@index([bankAccountId])
+}
+
 model IncentiveTier {
   id    String @id @default(cuid())
   min   Int
@@ -522,6 +547,7 @@ model BankAccount {
   dailyRecords DailyRecord[]
   expenses     BankAccountExpense[]
   credits      BankAccountCredit[]
+  walletDeposits WalletDeposit[]
 }
 
 /**
