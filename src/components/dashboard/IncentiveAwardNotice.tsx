@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Modal from "@/components/ui/Modal";
 import { approveIncentiveAward, type IncentiveStockSource } from "@/app/(app)/daily-record/actions";
+import ClampText from "@/components/ui/ClampText";
 
 // Shared with IncentiveAwardToast — both are the same underlying
 // "announcement", just rendered differently per role, so they share one
@@ -96,7 +97,7 @@ export default function IncentiveAwardNotice({ pending }: { pending: PendingAwar
                   ({item.entityType === "CUSTOMER" ? "customer" : "driver"})
                 </span>
                 {item.entityType === "CUSTOMER" && item.address && (
-                  <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{item.address}</div>
+                  <ClampText text={item.address} lines={1} style={{ fontSize: 11.5, color: "var(--text-faint)" }} />
                 )}
                 <br />
                 <span style={{ fontSize: 12, color: "var(--text-dim)" }}>

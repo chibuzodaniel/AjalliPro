@@ -10,6 +10,7 @@ import {
   type SendWeeklySmsResult,
 } from "@/app/(app)/customers/actions";
 import { currentWeekKey } from "@/lib/week";
+import ClampText from "@/components/ui/ClampText";
 
 export default function WeeklyMailGenerator({ threshold, bonus }: { threshold: number; bonus: number }) {
   const [entries, setEntries] = useState<MailPreviewEntry[] | null>(null);
@@ -168,7 +169,7 @@ export default function WeeklyMailGenerator({ threshold, bonus }: { threshold: n
                 {c.address && (
                   <>
                     <br />
-                    <span style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{c.address}</span>
+                    <ClampText text={c.address} lines={1} style={{ fontSize: 11.5, color: "var(--text-faint)" }} />
                   </>
                 )}
                 <br />

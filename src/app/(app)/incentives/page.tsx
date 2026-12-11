@@ -24,6 +24,7 @@ import ViewAllModal from "@/components/ui/ViewAllModal";
 import IncentiveHistoryButton from "@/components/incentives/IncentiveHistoryButton";
 import RevertIncentiveAwardButton from "@/components/incentives/RevertIncentiveAwardButton";
 import ApproveIncentiveAwardButton from "@/components/incentives/ApproveIncentiveAwardButton";
+import ClampText from "@/components/ui/ClampText";
 
 function monthLabel(key: string) {
   return `${MONTH_NAMES[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
@@ -218,7 +219,7 @@ export default async function IncentivesPage({
           <tr key={c.id}>
             <td>
               {c.name}
-              {c.address && <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{c.address}</div>}
+              {c.address && <ClampText text={c.address} lines={1} style={{ fontSize: 11.5, color: "var(--text-faint)" }} />}
             </td>
             <td>{wkBags} bags</td>
             <ProgressBar bags={wkBags} threshold={customerWeeklyThreshold} qualifies={qualifies} />
@@ -428,7 +429,7 @@ export default async function IncentivesPage({
                 <tr key={h.key}>
                   <td>
                     {h.name}
-                    {h.address && <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{h.address}</div>}
+                    {h.address && <ClampText text={h.address} lines={1} style={{ fontSize: 11.5, color: "var(--text-faint)" }} />}
                   </td>
                   <td>{h.weekKey}</td>
                   <td>{h.weeklyBags}</td>

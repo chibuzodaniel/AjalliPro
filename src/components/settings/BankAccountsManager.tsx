@@ -14,6 +14,7 @@ import {
   deleteBankAccountCredit,
   setDefaultExpenseAccount,
 } from "@/app/(app)/settings/actions";
+import ClampText from "@/components/ui/ClampText";
 
 export interface BankAccountExpenseRow {
   id: string;
@@ -266,8 +267,8 @@ function TransactionEntry({ transaction }: { transaction: TransactionRow }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-        <div style={{ fontSize: 13 }}>
-          {transaction.description}
+        <div style={{ fontSize: 13, minWidth: 0, flex: 1 }}>
+          <ClampText text={transaction.description} lines={2} />
           <div style={{ fontSize: 11, color: "var(--text-faint)" }}>
             {new Date(transaction.createdAt).toLocaleDateString("en-NG", { year: "numeric", month: "short", day: "numeric" })} ·{" "}
             {transaction.createdByName}

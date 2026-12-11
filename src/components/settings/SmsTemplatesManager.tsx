@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSmsTemplate, updateSmsTemplate, deleteSmsTemplate } from "@/app/(app)/settings/actions";
+import ClampText from "@/components/ui/ClampText";
 
 export interface SmsTemplateRow {
   id: string;
@@ -121,7 +122,7 @@ function TemplateRow({ template }: { template: SmsTemplateRow }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
         <div>
           <b>{template.name}</b>
-          <div style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 4, whiteSpace: "pre-wrap" }}>{template.body}</div>
+          <ClampText text={template.body} lines={3} style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 4 }} />
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
           <button className="btn btn-sm btn-ghost" style={{ padding: "6px 10px", fontSize: 12 }} onClick={() => setEditing(true)}>

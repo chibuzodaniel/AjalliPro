@@ -7,6 +7,7 @@ import MessageHistory from "@/components/messages/MessageHistory";
 import WalletPanel from "@/components/wallets/WalletPanel";
 import { formatMoney } from "@/lib/money";
 import { updateCustomerDetails } from "@/app/(app)/customers/actions";
+import ClampText from "@/components/ui/ClampText";
 
 const fieldStyle: React.CSSProperties = {
   width: "100%",
@@ -91,7 +92,7 @@ export default function CustomerNameDetail({
         >
           {name}
         </button>
-        {address && <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>{address}</div>}
+        {address && <ClampText text={address} lines={1} style={{ fontSize: 11.5, color: "var(--text-faint)" }} />}
       </div>
       <Modal open={open} onClose={() => { setOpen(false); setEditing(false); }} title={editing ? `Edit — ${name}` : name}>
         {editing ? (

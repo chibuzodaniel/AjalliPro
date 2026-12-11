@@ -6,6 +6,7 @@ import { getWalletDetails, addWalletDeposit, removeWalletDeposit, type WalletDet
 import type { WalletOwner } from "@/lib/wallets";
 import { formatMoney } from "@/lib/money";
 import { formatDay } from "@/lib/week";
+import ClampText from "@/components/ui/ClampText";
 
 const labelStyle = {
   color: "var(--text-faint)",
@@ -152,10 +153,12 @@ export default function WalletPanel({ owner }: { owner: WalletOwner }) {
                     {e.kind === "DEPOSIT" ? (
                       <>
                         <b style={{ color: "var(--green)" }}>Deposit</b>
-                        <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>
-                          {e.bankAccountName ?? "Cash"} · by {e.createdByName}
-                          {e.note ? ` · ${e.note}` : ""}
-                        </div>
+                        <ClampText
+                          text={`${e.bankAccountName ?? "Cash"} · by ${e.createdByName}${e.note ? ` · ${e.note}` : ""}`}
+                          lines={2}
+                          maxWidth={240}
+                          style={{ fontSize: 11.5, color: "var(--text-faint)" }}
+                        />
                       </>
                     ) : (
                       e.description

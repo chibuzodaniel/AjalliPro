@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { retryMessage } from "@/app/(app)/messages/actions";
 import type { MessageRow } from "@/lib/messageLog";
+import ClampText from "@/components/ui/ClampText";
 
 const KIND_LABEL: Record<string, string> = {
   DIRECT: "Direct",
@@ -67,7 +68,6 @@ export default function MessageList({
   const router = useRouter();
   const [retrying, setRetrying] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   async function handleRetry(id: string) {
     setRetrying(id);
@@ -84,8 +84,6 @@ export default function MessageList({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {messages.map((m) => {
-        const long = m.body.length > 180;
-        const open = expanded[m.id];
         return (
           <div
             key={m.id}
@@ -116,19 +114,7 @@ export default function MessageList({
               <span style={{ marginLeft: "auto", color: "var(--text-faint)" }}>{fmtWhen(m.createdAt)}</span>
             </div>
             {m.subject && <div style={{ fontSize: 12.5, fontWeight: 600 }}>{m.subject}</div>}
-            <div style={{ fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-              {long && !open ? `${m.body.slice(0, 180)}…` : m.body}
-              {long && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  style={{ marginLeft: 6, padding: "0 6px", fontSize: 11.5 }}
-                  onClick={() => setExpanded((x) => ({ ...x, [m.id]: !open }))}
-                >
-                  {open ? "Less" : "More"}
-                </button>
-              )}
-            </div>
+            <ClampText text={m.body} lines={3} style={{ fontSize: 13 }} />
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 11.5, color: "var(--text-faint)" }}>
               <span>Sent by {m.sentByName ?? "—"}</span>
               {m.status === "FAILED" && m.error && (

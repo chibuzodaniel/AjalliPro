@@ -5,6 +5,7 @@ import AddTodoForm from "@/components/todo/AddTodoForm";
 import TodoCheckbox from "@/components/todo/TodoCheckbox";
 import DeleteTodoButton from "@/components/todo/DeleteTodoButton";
 import AssignTodoControl from "@/components/todo/AssignTodoControl";
+import ClampText from "@/components/ui/ClampText";
 
 function fmtDate(d: Date) {
   return d.toLocaleDateString("en-NG", { year: "numeric", month: "short", day: "numeric" });
@@ -42,10 +43,12 @@ export default async function TodoPage() {
         }}
       >
         <TodoCheckbox id={item.id} done={item.done} />
-        <div style={{ flex: 1 }}>
-          <div style={{ textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--text-faint)" : "var(--text)" }}>
-            {item.description}
-          </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <ClampText
+            text={item.description}
+            lines={2}
+            style={{ textDecoration: item.done ? "line-through" : "none", color: item.done ? "var(--text-faint)" : "var(--text)" }}
+          />
           <div style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 2 }}>
             Added {fmtDate(item.createdAt)} by {item.createdBy.name}
             {item.done && item.doneAt && (

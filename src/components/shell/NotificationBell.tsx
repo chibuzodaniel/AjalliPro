@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import ClampText from "@/components/ui/ClampText";
 
 export interface NotifItem {
   title: string;
@@ -49,13 +50,17 @@ export default function NotificationBell({ items }: { items: NotifItem[] }) {
                   className={`notif-item ${item.pending ? "pending-item" : ""}`}
                   onClick={() => setOpen(false)}
                 >
-                  <span className="ni-title">{item.title}</span>
+                  <span className="ni-title">
+                    <ClampText text={item.title} lines={2} />
+                  </span>
                   {item.sub && <span className="ni-time">{item.sub}</span>}
                   {item.time && <span className="ni-time">{item.time}</span>}
                 </Link>
               ) : (
                 <div key={i} className={`notif-item ${item.pending ? "pending-item" : ""}`}>
-                  <span className="ni-title">{item.title}</span>
+                  <span className="ni-title">
+                    <ClampText text={item.title} lines={2} />
+                  </span>
                   {item.sub && <span className="ni-time">{item.sub}</span>}
                   {item.time && <span className="ni-time">{item.time}</span>}
                 </div>

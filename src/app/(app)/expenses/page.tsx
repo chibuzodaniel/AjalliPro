@@ -20,6 +20,7 @@ import ExpenseDateFilter from "@/components/expenses/ExpenseDateFilter";
 import AddExpenseButton from "@/components/expenses/AddExpenseButton";
 import ExportExpensesPdfButton, { type ExpenseExportRow } from "@/components/expenses/ExportExpensesPdfButton";
 import { formatDay } from "@/lib/week";
+import ClampText from "@/components/ui/ClampText";
 
 function groupQtyByPeriod(
   entries: { date: string; qty: number }[],
@@ -362,7 +363,7 @@ export default async function ExpensesPage({
             <tr key={item.id}>
               <td>{item.dailyRecord?.date ?? item.date}</td>
               <td>
-                {item.description}
+                <ClampText text={item.description} maxWidth={280} />
                 {!item.dailyRecordId && (
                   <div style={{ fontSize: 11, color: "var(--text-faint)" }}>
                     Added manually{item.createdBy ? ` by ${item.createdBy.name}` : ""}
