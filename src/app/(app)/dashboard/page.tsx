@@ -19,7 +19,8 @@ import IncentiveAwardNotice from "@/components/dashboard/IncentiveAwardNotice";
 import IncentiveAwardToast from "@/components/dashboard/IncentiveAwardToast";
 import { LineTrendChart, BarTrendChart } from "@/components/charts/DynamicTrendChart";
 import ClampText from "@/components/ui/ClampText";
-import { getsSummaryAlert, summaryWeekToRemind } from "@/lib/weeklySummaryAlert";
+import { getsSummaryAlert, getActiveSummaryAlert } from "@/lib/weeklySummaryAlert";
+import { getSaturdayReminderState } from "@/lib/saturdayReminder";
 
 export default async function DashboardPage() {
   const user = await getCurrentUser();
@@ -58,7 +59,14 @@ export default async function DashboardPage() {
   const manualTotal = (match: (date: string) => boolean) =>
     manualExpenses.filter((e) => match(e.date)).reduce((s, e) => s + e.amount, 0);
   const activeBankAccounts = bankAccounts.filter((a) => a.active);
-  const summaryWeek = user && getsSummaryAlert(user.role) ? summaryWeekToRemind() : null;
+  const summaryWeek = user && getsSummaryAlert(user.role) ? await getActiveSummaryAlert() : null;
+  const saturday = await getSaturdayReminderState();
+  const saturdayBanner =
+    saturday.kind === "record"
+      ? { text: "Saturday's daily record isn't in yet — enter it now so the weekly summary isn't delayed.", href: "/daily-record", button: "Record now" }
+      : saturday.kind === "approve" && approver
+        ? { text: "Saturday's record is waiting for approval — approve it so the weekly summary can go out.", href: "/approvals", button: "Approve now" }
+        : null;
   const canAnnounce = user ? user.role === "ADMIN_STAFF" || approver : false;
   const pendingIncentiveAwards = user ? await getPendingIncentiveAwards() : [];
 
@@ -224,6 +232,31 @@ export default async function DashboardPage() {
         </div>
       </div>
 
+      {saturdayBanner && (
+        <div
+          className="card no-print"
+          role="alert"
+          style={{
+            marginBottom: 18,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            borderColor: "var(--amber)",
+            background: "color-mix(in srgb, var(--amber) 10%, var(--card))",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <b>⏰ Don&apos;t hold up the weekly summary</b>
+            <div style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>{saturdayBanner.text}</div>
+          </div>
+          <Link href={saturdayBanner.href} className="btn btn-primary">
+            {saturdayBanner.button}
+          </Link>
+        </div>
+      )}
+
       {summaryWeek && (
         <div
           className="card no-print"
@@ -240,7 +273,7 @@ export default async function DashboardPage() {
           <div style={{ minWidth: 0 }}>
             <b>📊 The weekly summary is ready</b>
             <div style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
-              {summaryWeek.label} — download it from Reports before the new week gets going.
+              Saturday&apos;s record is approved — download the summary for {summaryWeek.label} from Reports.
             </div>
           </div>
           <Link href={summaryWeek.href} className="btn btn-primary">

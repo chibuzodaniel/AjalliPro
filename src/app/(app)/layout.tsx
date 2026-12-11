@@ -6,7 +6,8 @@ import { getPendingIncentiveAwards } from "@/lib/incentiveAwards";
 import AppShell from "@/components/shell/AppShell";
 import NotificationBell, { type NotifItem } from "@/components/shell/NotificationBell";
 import InactivityLogout from "@/components/shell/InactivityLogout";
-import { getsSummaryAlert, summaryWeekToRemind } from "@/lib/weeklySummaryAlert";
+import { getsSummaryAlert, getActiveSummaryAlert } from "@/lib/weeklySummaryAlert";
+import { getSaturdayReminderState } from "@/lib/saturdayReminder";
 
 function fmtTime(d: Date) {
   return d.toLocaleString("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -78,8 +79,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     });
   }
 
-  // End of week (Saturday–Monday): remind staff to download the weekly summary.
-  const summaryWeek = getsSummaryAlert(user.role) ? summaryWeekToRemind() : null;
+  // Saturday from 4pm: until Saturday's record is in (then approved), keep it at the top of the bell.
+  const saturday = await getSaturdayReminderState();
+  if (saturday.kind === "record") {
+    items.unshift({
+      title: "⏰ Record today's (Saturday's) sales now",
+      sub: "The weekly summary is waiting on it",
+      pending: true,
+      href: "/daily-record",
+    });
+  } else if (saturday.kind === "approve" && approverRole) {
+    items.unshift({
+      title: "⏰ Approve Saturday's record",
+      sub: "The weekly summary goes out once it's approved",
+      pending: true,
+      href: "/approvals",
+    });
+  }
+
+  // Saturday's record approved: remind staff to download the weekly summary (for a few days).
+  const summaryWeek = getsSummaryAlert(user.role) ? await getActiveSummaryAlert() : null;
   if (summaryWeek) {
     items.unshift({
       title: `📊 Weekly summary ready — ${summaryWeek.label}`,

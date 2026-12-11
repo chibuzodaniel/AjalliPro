@@ -472,6 +472,17 @@ model WalletDeposit {
   @@index([bankAccountId])
 }
 
+/// One row per week once its Saturday record is approved — the "download the
+/// weekly summary" alert has gone out (so it only goes once per week).
+model WeeklySummaryAlert {
+  id        String   @id @default(cuid())
+  /// The Saturday that ends the week (YYYY-MM-DD).
+  weekEnd   String   @unique
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model IncentiveTier {
   id    String @id @default(cuid())
   min   Int

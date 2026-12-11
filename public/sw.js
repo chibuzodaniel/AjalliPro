@@ -23,6 +23,9 @@ self.addEventListener("push", (event) => {
         icon: "/icon-192.png",
         badge: "/icon-192.png",
         data: { url: data.url },
+        // Urgent reminders stay on screen until tapped and alert again on each repeat.
+        ...(data.urgent ? { requireInteraction: true, vibrate: [300, 150, 300, 150, 300] } : {}),
+        ...(data.tag ? { tag: data.tag, renotify: true } : {}),
       });
     })()
   );

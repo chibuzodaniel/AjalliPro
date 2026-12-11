@@ -11,6 +11,7 @@ import { dailyRecordInclude } from "@/lib/records";
 import { buildDailyReportSmsText } from "@/lib/dailyReport";
 import { getDailyReportSmsPhones } from "@/lib/settings";
 import { isSmsConfigured, sendSms } from "@/lib/sms";
+import { alertWeeklySummaryIfSaturday } from "@/lib/weeklySummaryAlert";
 
 async function requireDailyRecordApprover() {
   const user = await requireRole(["ADMIN", "SUPER_ADMIN"]);
@@ -30,6 +31,7 @@ export async function approveDailyRecord(id: string) {
   });
   await logActivity(`${user.name} approved the daily record for ${record.date}.`, user.id);
   after(async () => {
+    await alertWeeklySummaryIfSaturday(record);
     await sendPushToUsers([record.createdById], {
       title: "Daily record approved",
       body: `${user.name} approved your daily record for ${record.date}.`,

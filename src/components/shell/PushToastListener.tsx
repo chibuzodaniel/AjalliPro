@@ -8,6 +8,7 @@ interface ToastItem {
   title: string;
   body: string;
   url?: string;
+  urgent?: boolean;
 }
 
 let toastSeq = 0;
@@ -24,8 +25,12 @@ export default function PushToastListener() {
       const payload = event.data.payload ?? {};
       toastSeq += 1;
       const id = toastSeq;
-      setToasts((t) => [...t, { id, title: payload.title ?? "Notification", body: payload.body ?? "", url: payload.url }]);
-      setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 8000);
+      setToasts((t) => [
+        ...t,
+        { id, title: payload.title ?? "Notification", body: payload.body ?? "", url: payload.url, urgent: !!payload.urgent },
+      ]);
+      // Urgent reminders stay until closed.
+      if (!payload.urgent) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 8000);
     }
 
     navigator.serviceWorker.addEventListener("message", handleMessage);

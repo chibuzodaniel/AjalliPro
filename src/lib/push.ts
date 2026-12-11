@@ -17,6 +17,10 @@ export interface PushPayload {
   title: string;
   body: string;
   url?: string;
+  /** Stays on screen until tapped, vibrates, and in the app doesn't fade away. */
+  urgent?: boolean;
+  /** Same tag replaces the earlier notification instead of stacking (and re-alerts). */
+  tag?: string;
 }
 
 /**

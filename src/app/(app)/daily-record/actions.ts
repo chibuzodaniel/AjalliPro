@@ -15,6 +15,7 @@ import { computeIncentiveData, weeklyThresholdBonus } from "@/lib/incentives";
 import { isLegacyDriverBonusWeek } from "@/lib/incentiveAwards";
 import { currentWeekKey, todayISO } from "@/lib/week";
 import { formatMoney } from "@/lib/money";
+import { alertWeeklySummaryIfSaturday } from "@/lib/weeklySummaryAlert";
 import {
   findUnfilledDates,
   unfilledDatesMessage,
@@ -581,6 +582,9 @@ export async function createDailyRecord(input: unknown): Promise<CreateDailyReco
           user.id
         )
       );
+    } else {
+      // An Admin's own record is approved straight away.
+      after(() => alertWeeklySummaryIfSaturday(record));
     }
     revalidatePath("/", "layout");
     return { ok: true };
