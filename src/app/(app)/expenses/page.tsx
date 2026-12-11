@@ -17,6 +17,7 @@ import PackerPaymentHistory from "@/components/packers/PackerPaymentHistory";
 import SalaryPaymentControl from "@/components/salary/SalaryPaymentControl";
 import SalaryPaymentHistory from "@/components/salary/SalaryPaymentHistory";
 import ExpenseDateFilter from "@/components/expenses/ExpenseDateFilter";
+import AddExpenseButton from "@/components/expenses/AddExpenseButton";
 import ExportExpensesPdfButton, { type ExpenseExportRow } from "@/components/expenses/ExportExpensesPdfButton";
 import { formatDay } from "@/lib/week";
 
@@ -70,6 +71,20 @@ function lagosDate(d: Date): string {
   return d.toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
 }
 
+/** "December 2026" for a whole month, "Week of …" for a Sunday–Saturday week, otherwise null. */
+function periodName(from: string, to: string): string | null {
+  const f = new Date(from + "T00:00:00Z");
+  const t = new Date(to + "T00:00:00Z");
+  const lastOfMonth = new Date(Date.UTC(f.getUTCFullYear(), f.getUTCMonth() + 1, 0));
+  if (f.getUTCDate() === 1 && t.getTime() === lastOfMonth.getTime()) {
+    return `${MONTH_NAMES[f.getUTCMonth()]} ${f.getUTCFullYear()}`;
+  }
+  if (f.getUTCDay() === 0 && (t.getTime() - f.getTime()) / 86400000 === 6) {
+    return `Week of ${formatDay(from)} to ${formatDay(to)}`;
+  }
+  return null;
+}
+
 function qtyText(rollsKg: number | null, bundles: number | null): string {
   if (rollsKg != null) return `${rollsKg.toFixed(1)} kg`;
   if (bundles != null) return `${bundles.toFixed(1)} bundle${bundles === 1 ? "" : "s"}`;
@@ -79,7 +94,7 @@ function qtyText(rollsKg: number | null, bundles: number | null): string {
 export default async function ExpensesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ status?: string; from?: string; to?: string; q?: string }>;
 }) {
   const sp = await searchParams;
   const status = parseStatus(sp.status);
@@ -89,6 +104,13 @@ export default async function ExpensesPage({
   if (from && to && from > to) [from, to] = [to, from];
   const ranged = !!(from || to);
   const dateFilter = ranged ? { date: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {};
+  // Text search — matches the expense description, or the packer/staff member's name.
+  const q = (sp.q ?? "").trim().slice(0, 80);
+  const qLower = q.toLowerCase();
+  const nameMatches = (name: string) => !q || name.toLowerCase().includes(qLower);
+  // Counted expenses: lines on approved daily records, plus manual ones (no daily record).
+  const countedExpense = { OR: [{ dailyRecord: { status: "APPROVED" as const } }, { dailyRecordId: null }] };
+  const searched = ranged || !!q;
   // Payments are timestamps — the range covers whole days in Lagos time (UTC+1).
   const paidAtFilter = ranged
     ? {
@@ -112,26 +134,39 @@ export default async function ExpensesPage({
 
   const [items, allTotals, unpaidCount, rollsEntriesRaw, packingBagsEntriesRaw, packers, packerTotalsMap, staff, paymentsThisPeriod, packerPaymentsInRange, salaryPaymentsInRange] =
     await Promise.all([
+      prisma.expenseItem
+        .findMany({
+          where: {
+            OR: [
+              { dailyRecord: { status: "APPROVED", ...dateFilter } },
+              { dailyRecordId: null, ...dateFilter },
+            ],
+            ...(q ? { description: { contains: q, mode: "insensitive" as const } } : {}),
+            ...(status === "all" ? {} : { paid: status === "paid" }),
+          },
+          include: {
+            dailyRecord: true,
+            paidBy: true,
+            createdBy: { select: { name: true } },
+            _count: { select: { payments: true } },
+          },
+        })
+        // Newest day first — a manual expense's own date sorts alongside daily record dates.
+        .then((rows) =>
+          rows.sort((a, b) => (b.dailyRecord?.date ?? b.date ?? "").localeCompare(a.dailyRecord?.date ?? a.date ?? ""))
+        ),
       prisma.expenseItem.findMany({
-        where: {
-          dailyRecord: { status: "APPROVED", ...dateFilter },
-          ...(status === "all" ? {} : { paid: status === "paid" }),
-        },
-        include: { dailyRecord: true, paidBy: true, _count: { select: { payments: true } } },
-        orderBy: { dailyRecord: { date: "desc" } },
-      }),
-      prisma.expenseItem.findMany({
-        where: { dailyRecord: { status: "APPROVED" } },
+        where: countedExpense,
         select: { amount: true, amountPaid: true },
       }),
-      prisma.expenseItem.count({ where: { paid: false, dailyRecord: { status: "APPROVED" } } }),
+      prisma.expenseItem.count({ where: { paid: false, ...countedExpense } }),
       prisma.expenseItem.findMany({
-        where: { rollsKg: { not: null }, dailyRecord: { status: "APPROVED" } },
-        select: { rollsKg: true, dailyRecord: { select: { date: true } } },
+        where: { rollsKg: { not: null }, ...countedExpense },
+        select: { rollsKg: true, date: true, dailyRecord: { select: { date: true } } },
       }),
       prisma.expenseItem.findMany({
-        where: { packingBagsBundles: { not: null }, dailyRecord: { status: "APPROVED" } },
-        select: { packingBagsBundles: true, dailyRecord: { select: { date: true } } },
+        where: { packingBagsBundles: { not: null }, ...countedExpense },
+        select: { packingBagsBundles: true, date: true, dailyRecord: { select: { date: true } } },
       }),
       prisma.packer.findMany(),
       getPackerTotalsMap(),
@@ -159,7 +194,7 @@ export default async function ExpensesPage({
   // folded into this page as one consolidated row per packer, filtered by the
   // same paid/unpaid/all tabs as everything else, so it shows up here without
   // being counted twice against any real ExpenseItem.
-  const packerRows = (ranged ? [] : packers)
+  const packerRows = (ranged ? [] : packers.filter((p) => nameMatches(p.name)))
     .map((p) => ({ packer: p, totals: packerTotalsMap.get(p.id) ?? { bags: 0, earned: 0, paid: 0, balanceAdjustment: 0, owing: 0 } }))
     .filter(({ totals }) => totals.earned > 0)
     .filter(({ totals }) => (status === "all" ? true : status === "paid" ? totals.owing <= 0 : totals.owing > 0));
@@ -174,11 +209,14 @@ export default async function ExpensesPage({
   const recognizedSalaryStaff = staff.filter(
     (s) => (s.role !== "SUPER_ADMIN" || isSuperAdmin) && (paymentByUserId.has(s.id) || payrollDue)
   );
-  const salaryRows = (ranged ? [] : recognizedSalaryStaff)
+  const salaryRows = (ranged ? [] : recognizedSalaryStaff.filter((s) => nameMatches(s.name)))
     .map((s) => ({ staffUser: s, payment: paymentByUserId.get(s.id) ?? null }))
     .filter(({ payment }) => (status === "all" ? true : status === "paid" ? payment !== null : payment === null));
 
-  const visibleSalaryPayments = salaryPaymentsInRange.filter((p) => p.user.role !== "SUPER_ADMIN" || isSuperAdmin);
+  const visibleSalaryPayments = salaryPaymentsInRange.filter(
+    (p) => (p.user.role !== "SUPER_ADMIN" || isSuperAdmin) && nameMatches(p.user.name)
+  );
+  const visiblePackerPayments = packerPaymentsInRange.filter((p) => nameMatches(p.packer.name));
 
   const packerAmount = [...packerTotalsMap.values()].reduce((s, t) => s + t.earned, 0);
   const packerPaid = [...packerTotalsMap.values()].reduce((s, t) => s + t.paid, 0);
@@ -193,9 +231,11 @@ export default async function ExpensesPage({
     [...packerTotalsMap.values()].filter((t) => t.owing > 0).length +
     recognizedSalaryStaff.filter((s) => !paymentByUserId.has(s.id)).length;
 
-  const rolls = materialHistory(rollsEntriesRaw.map((e) => ({ date: e.dailyRecord.date, qty: e.rollsKg ?? 0 })));
+  const rolls = materialHistory(
+    rollsEntriesRaw.map((e) => ({ date: e.dailyRecord?.date ?? e.date ?? "", qty: e.rollsKg ?? 0 }))
+  );
   const packingBags = materialHistory(
-    packingBagsEntriesRaw.map((e) => ({ date: e.dailyRecord.date, qty: e.packingBagsBundles ?? 0 }))
+    packingBagsEntriesRaw.map((e) => ({ date: e.dailyRecord?.date ?? e.date ?? "", qty: e.packingBagsBundles ?? 0 }))
   );
 
   const expensesTable = (
@@ -282,7 +322,7 @@ export default async function ExpensesPage({
             </tr>
           );
         })}
-        {packerPaymentsInRange.map((p) => (
+        {visiblePackerPayments.map((p) => (
           <tr key={`packer-payment-${p.id}`}>
             <td>{lagosDate(p.paidAt)}</td>
             <td>Packer payment — {p.packer.name}</td>
@@ -320,8 +360,15 @@ export default async function ExpensesPage({
           const label = item.paid ? "paid" : item.amountPaid > 0 ? "partial" : "unpaid";
           return (
             <tr key={item.id}>
-              <td>{item.dailyRecord.date}</td>
-              <td>{item.description}</td>
+              <td>{item.dailyRecord?.date ?? item.date}</td>
+              <td>
+                {item.description}
+                {!item.dailyRecordId && (
+                  <div style={{ fontSize: 11, color: "var(--text-faint)" }}>
+                    Added manually{item.createdBy ? ` by ${item.createdBy.name}` : ""}
+                  </div>
+                )}
+              </td>
               <td>{formatMoney(item.amount)}</td>
               <td>
                 {item.rollsKg != null
@@ -355,7 +402,7 @@ export default async function ExpensesPage({
   );
 
   const totalRowCount =
-    packerRows.length + salaryRows.length + packerPaymentsInRange.length + visibleSalaryPayments.length + items.length;
+    packerRows.length + salaryRows.length + visiblePackerPayments.length + visibleSalaryPayments.length + items.length;
 
   // Exactly what the table shows, for the PDF export.
   const exportRows: ExpenseExportRow[] = [
@@ -379,7 +426,7 @@ export default async function ExpensesPage({
       status: payment ? "paid" : "unpaid",
       paidBy: "—",
     })),
-    ...packerPaymentsInRange.map((p) => ({
+    ...visiblePackerPayments.map((p) => ({
       date: lagosDate(p.paidAt),
       description: `Packer payment — ${p.packer.name}`,
       qty: "—",
@@ -400,8 +447,8 @@ export default async function ExpensesPage({
       paidBy: p.paidBy.name,
     })),
     ...items.map((item) => ({
-      date: item.dailyRecord.date,
-      description: item.description,
+      date: item.dailyRecord?.date ?? item.date ?? "",
+      description: item.dailyRecordId ? item.description : `${item.description} (manual)`,
       qty: qtyText(item.rollsKg, item.packingBagsBundles),
       amount: item.amount,
       paid: item.amountPaid,
@@ -415,16 +462,19 @@ export default async function ExpensesPage({
   const rangeRemaining = exportRows.reduce((s, r) => s + r.remaining, 0);
   const rangeLabel = ranged
     ? from && to
-      ? from === to
+      ? periodName(from, to) ?? (from === to
         ? formatDay(from)
-        : `${formatDay(from)} to ${formatDay(to)}`
+        : `${formatDay(from)} to ${formatDay(to)}`)
       : from
         ? `From ${formatDay(from)}`
         : `Up to ${formatDay(to)}`
     : "All dates";
-  const statusLabel = status === "all" ? "Paid and unpaid" : status === "paid" ? "Paid only" : "Unpaid only";
+  const statusLabel =
+    (status === "all" ? "Paid and unpaid" : status === "paid" ? "Paid only" : "Unpaid only") + (q ? ` | Search: "${q}"` : "");
   const fileName = `expenses_${from || "start"}_to_${to || todayISO()}_${status}.pdf`;
-  const dateQuery = [from ? `from=${from}` : "", to ? `to=${to}` : ""].filter(Boolean).join("&");
+  const dateQuery = [from ? `from=${from}` : "", to ? `to=${to}` : "", q ? `q=${encodeURIComponent(q)}` : ""]
+    .filter(Boolean)
+    .join("&");
 
   return (
     <div>
@@ -433,9 +483,11 @@ export default async function ExpensesPage({
           <h1>Expenses</h1>
           <div className="sub">
             Every expense line logged on a daily record, across all days — plus packer pay (running total per
-            packer){canSeeSalary ? " and staff salaries (added once due, at month-end, or once paid)" : ""}
+            packer){canSeeSalary ? " and staff salaries (added once due, at month-end, or once paid)" : ""}. Add
+            one-off expenses with &quot;Add expense&quot;.
           </div>
         </div>
+        {canRecordPayment && <AddExpenseButton today={today} />}
       </div>
       <div className="grid grid-5" style={{ marginBottom: 18 }}>
         <KpiCard
@@ -463,12 +515,15 @@ export default async function ExpensesPage({
           {...packingBags}
         />
       </div>
-      <ExpenseDateFilter key={`${from}|${to}`} status={status} from={from} to={to} />
-      {ranged && (
+      <ExpenseDateFilter key={`${from}|${to}|${q}`} status={status} from={from} to={to} q={q} today={today} />
+      {searched && (
         <div className="card" style={{ marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 18, alignItems: "center" }}>
           <div>
             <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Showing</div>
-            <b>{rangeLabel}</b>
+            <b>
+              {rangeLabel}
+              {q ? ` · "${q}"` : ""}
+            </b>
           </div>
           <div>
             <div style={{ fontSize: 11.5, color: "var(--text-faint)" }}>Total</div>
@@ -483,7 +538,8 @@ export default async function ExpensesPage({
             <b>{formatMoney(rangeRemaining)}</b>
           </div>
           <div className="hint" style={{ flexBasis: "100%", margin: 0 }}>
-            Expense lines are matched by their daily record&apos;s date. Packer pay and salaries show as the payments
+            {q ? "Matching the expense description, or the packer/staff name. " : ""}
+            Expense lines are matched by their daily record&apos;s date (a manual expense by its own date). Packer pay and salaries show as the payments
             made in this range{status === "unpaid" ? " (switch to Paid or All to see them)" : ""}. The cards above
             stay all-time.
           </div>
@@ -508,7 +564,8 @@ export default async function ExpensesPage({
         <div className="table-wrap">{expensesTable}</div>
         {totalRowCount === 0 && (
           <div className="empty">
-            No {status === "all" ? "" : status} expenses{ranged ? ` for ${rangeLabel}` : ""}.
+            No {status === "all" ? "" : status} expenses{ranged ? ` for ${rangeLabel}` : ""}
+            {q ? ` matching "${q}"` : ""}.
           </div>
         )}
       </div>

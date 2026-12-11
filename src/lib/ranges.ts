@@ -21,11 +21,11 @@ export interface CustomRange {
   to?: string;
 }
 
-export function filterRecordsByRange(
-  records: DailyRecordFull[],
+export function filterRecordsByRange<T extends { date: string } = DailyRecordFull>(
+  records: T[],
   range: RangeKey,
   custom?: CustomRange
-): DailyRecordFull[] {
+): T[] {
   const now = new Date();
   return records.filter((r) => {
     if (range === "all") return true;

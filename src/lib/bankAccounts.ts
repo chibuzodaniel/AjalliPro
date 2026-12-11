@@ -142,7 +142,13 @@ export async function getBankAccountsWithBalances(): Promise<BankAccountWithBala
     ? await Promise.all([
         prisma.expenseItem
           .aggregate({
-            where: { dailyRecord: { status: "APPROVED", createdAt: sinceDefault } },
+            // Approved daily records' expenses, plus manual ones (no daily record) added since.
+            where: {
+              OR: [
+                { dailyRecord: { status: "APPROVED", createdAt: sinceDefault } },
+                { dailyRecordId: null, createdAt: sinceDefault },
+              ],
+            },
             _sum: { amountPaid: true },
           })
           .then((r) => r._sum.amountPaid ?? 0),

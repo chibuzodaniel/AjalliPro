@@ -67,6 +67,7 @@ model User {
   messagesSent         MessageLog[] @relation("MessageLogSentBy")
   messagesReceived     MessageLog[] @relation("MessageLogStaff")
   walletDepositsAdded  WalletDeposit[]
+  expensesAdded        ExpenseItem[] @relation("ExpenseCreatedBy")
 }
 
 model PushSubscription {
@@ -133,8 +134,14 @@ model DailyRecord {
 
 model ExpenseItem {
   id                 String           @id @default(cuid())
-  dailyRecordId      String
-  dailyRecord        DailyRecord      @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
+  /// null = a manual expense added on the Expenses page (it uses `date` instead).
+  dailyRecordId      String?
+  dailyRecord        DailyRecord?     @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
+  /// Manual expenses only: the day it belongs to (YYYY-MM-DD).
+  date               String?
+  createdById        String?
+  createdBy          User?            @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
   description        String
   amount             Int
   amountPaid         Int              @default(0) // cumulative amount paid so far, via manually-entered payments; amount - amountPaid = still owing
@@ -151,6 +158,7 @@ model ExpenseItem {
   packingBagType     PackingBagType? @relation(fields: [packingBagTypeId], references: [id], onDelete: SetNull)
 
   @@index([dailyRecordId])
+  @@index([date])
   @@index([paid])
   @@index([packerId])
   @@index([packingBagTypeId])

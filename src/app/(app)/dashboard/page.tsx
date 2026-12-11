@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth-helpers";
 import { isApprover } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { getApprovedRecordsSorted, getAllApprovedRecordsEverSorted, recordSoldTotal } from "@/lib/records";
-import { computeRevenue } from "@/lib/revenue";
+import { computeRevenue, getManualExpenses } from "@/lib/revenue";
 import { computeIncentiveData, weeklyThresholdBonus, weeklyThresholdBonusInYear, yearTotal } from "@/lib/incentives";
 import { currentWeekKey, todayISO, weekKeyOf } from "@/lib/week";
 import { formatMoney } from "@/lib/money";
@@ -37,6 +37,7 @@ export default async function DashboardPage() {
     pendingDriverCount,
     weeklySettings,
     bankAccounts,
+    manualExpenses,
   ] = await Promise.all([
     getApprovedRecordsSorted(),
     getAllApprovedRecordsEverSorted(),
@@ -50,7 +51,10 @@ export default async function DashboardPage() {
     prisma.driver.count({ where: { status: "PENDING" } }),
     getWeeklyIncentiveSettings(),
     isAdminOrSuperAdmin ? getBankAccountsWithBalances() : Promise.resolve([]),
+    getManualExpenses(),
   ]);
+  const manualTotal = (match: (date: string) => boolean) =>
+    manualExpenses.filter((e) => match(e.date)).reduce((s, e) => s + e.amount, 0);
   const activeBankAccounts = bankAccounts.filter((a) => a.active);
   const canAnnounce = user ? user.role === "ADMIN_STAFF" || approver : false;
   const pendingIncentiveAwards = user ? await getPendingIncentiveAwards() : [];
@@ -88,9 +92,15 @@ export default async function DashboardPage() {
   // records for the current week/month/year, no date range to pick.
   const monthPrefix = today.slice(0, 7);
   const yearPrefix = today.slice(0, 4);
-  const monthRevenue = computeRevenue(approvedRecords.filter((r) => r.date.startsWith(monthPrefix)));
-  const yearRevenue = computeRevenue(approvedRecords.filter((r) => r.date.startsWith(yearPrefix)));
-  const weekRevenue = computeRevenue(weekRecords);
+  const monthRevenue = computeRevenue(
+    approvedRecords.filter((r) => r.date.startsWith(monthPrefix)),
+    manualTotal((d) => d.startsWith(monthPrefix))
+  );
+  const yearRevenue = computeRevenue(
+    approvedRecords.filter((r) => r.date.startsWith(yearPrefix)),
+    manualTotal((d) => d.startsWith(yearPrefix))
+  );
+  const weekRevenue = computeRevenue(weekRecords, manualTotal((d) => weekKeyOf(d) === wk));
 
   // 14-day series
   const days: string[] = [];
