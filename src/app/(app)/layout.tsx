@@ -6,6 +6,7 @@ import { getPendingIncentiveAwards } from "@/lib/incentiveAwards";
 import AppShell from "@/components/shell/AppShell";
 import NotificationBell, { type NotifItem } from "@/components/shell/NotificationBell";
 import InactivityLogout from "@/components/shell/InactivityLogout";
+import { getsSummaryAlert, summaryWeekToRemind } from "@/lib/weeklySummaryAlert";
 
 function fmtTime(d: Date) {
   return d.toLocaleString("en-NG", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -74,6 +75,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       sub: `${award.weeklyBags}/${award.threshold} bags — +${award.bonusBags} bonus bags awaiting approval`,
       pending: true,
       href: `/incentives?tab=${award.entityType === "CUSTOMER" ? "customers" : "drivers"}`,
+    });
+  }
+
+  // End of week (Saturday–Monday): remind staff to download the weekly summary.
+  const summaryWeek = getsSummaryAlert(user.role) ? summaryWeekToRemind() : null;
+  if (summaryWeek) {
+    items.unshift({
+      title: `📊 Weekly summary ready — ${summaryWeek.label}`,
+      sub: "Open Reports and download the summary PDF",
+      pending: true,
+      href: summaryWeek.href,
     });
   }
 

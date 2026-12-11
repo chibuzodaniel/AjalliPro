@@ -18,6 +18,8 @@ import { getBankAccountsWithBalances } from "@/lib/bankAccounts";
 import IncentiveAwardNotice from "@/components/dashboard/IncentiveAwardNotice";
 import IncentiveAwardToast from "@/components/dashboard/IncentiveAwardToast";
 import { LineTrendChart, BarTrendChart } from "@/components/charts/DynamicTrendChart";
+import ClampText from "@/components/ui/ClampText";
+import { getsSummaryAlert, summaryWeekToRemind } from "@/lib/weeklySummaryAlert";
 
 export default async function DashboardPage() {
   const user = await getCurrentUser();
@@ -56,6 +58,7 @@ export default async function DashboardPage() {
   const manualTotal = (match: (date: string) => boolean) =>
     manualExpenses.filter((e) => match(e.date)).reduce((s, e) => s + e.amount, 0);
   const activeBankAccounts = bankAccounts.filter((a) => a.active);
+  const summaryWeek = user && getsSummaryAlert(user.role) ? summaryWeekToRemind() : null;
   const canAnnounce = user ? user.role === "ADMIN_STAFF" || approver : false;
   const pendingIncentiveAwards = user ? await getPendingIncentiveAwards() : [];
 
@@ -221,6 +224,31 @@ export default async function DashboardPage() {
         </div>
       </div>
 
+      {summaryWeek && (
+        <div
+          className="card no-print"
+          style={{
+            marginBottom: 18,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            borderColor: "var(--accent)",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <b>📊 The weekly summary is ready</b>
+            <div style={{ fontSize: 13, color: "var(--text-dim)", marginTop: 2 }}>
+              {summaryWeek.label} — download it from Reports before the new week gets going.
+            </div>
+          </div>
+          <Link href={summaryWeek.href} className="btn btn-primary">
+            Open summary
+          </Link>
+        </div>
+      )}
+
       <div className="grid grid-3" style={{ marginBottom: 18 }}>
         <KpiCard
           label="Current Stock"
@@ -370,7 +398,7 @@ export default async function DashboardPage() {
             watchItems.map((w) => (
               <div key={w.label} style={{ fontSize: 12.5, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
                 {w.label}: {w.bags}/{w.threshold} bags
-                {w.address && <div style={{ fontSize: 11, color: "var(--text-faint)" }}>{w.address}</div>}
+                {w.address && <ClampText text={w.address} lines={1} style={{ fontSize: 11, color: "var(--text-faint)" }} />}
               </div>
             ))
           )}
@@ -385,7 +413,7 @@ export default async function DashboardPage() {
                 key={a.id}
                 style={{ fontSize: 12.5, padding: "7px 0", borderBottom: "1px solid var(--border)", color: "var(--text-dim)" }}
               >
-                {a.text}
+                <ClampText text={a.text} lines={2} />
               </div>
             ))
           )}

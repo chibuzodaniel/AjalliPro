@@ -1,6 +1,7 @@
 {
   "buildCommand": "prisma migrate deploy && next build",
   "crons": [
-    { "path": "/api/cron/weekly-packer-sms", "schedule": "0 20 * * 6" }
+    { "path": "/api/cron/weekly-packer-sms", "schedule": "0 20 * * 6" },
+    { "path": "/api/cron/weekly-summary-alert", "schedule": "0 19 * * 6" }
   ]
 }
