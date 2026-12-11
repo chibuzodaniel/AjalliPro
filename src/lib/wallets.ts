@@ -10,6 +10,9 @@ import { prisma } from "./prisma";
  * cash). Because it's derived, editing, rejecting, trashing or restoring a
  * record puts every balance right on its own.
  *
+ * Only sold bags are charged (bags × that sale's price). Bonus bags and
+ * weekly incentive bonuses are free, so they never come out of a wallet.
+ *
  * Who pays for what: a driver sale comes out of that driver's wallet; a
  * truck delivery and a factory sale tagged with a customer come out of that
  * customer's wallet. Deposits on a day count before that day's purchases.
@@ -52,6 +55,9 @@ function lagosDate(d: Date): string {
   return d.toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
 }
 
+/** Bonus (incentive) bags are given free — shown in the history, never charged. */
+const freeBags = (n: number) => (n > 0 ? ` (+${n} bonus, free)` : "");
+
 const ownerKey = (o: { customerId?: string | null; driverId?: string | null }) =>
   o.driverId ? `d:${o.driverId}` : `c:${o.customerId}`;
 
@@ -75,11 +81,11 @@ const recordSelect = (filter?: WalletOwner) => ({
   factoryBags: true,
   factoryPricePerBag: true,
   driverSales: {
-    select: { driverId: true, bags: true, pricePerBag: true },
+    select: { driverId: true, bags: true, bonusBags: true, pricePerBag: true },
     ...(filter ? { where: "driverId" in filter ? { driverId: filter.driverId } : { driverId: "__none__" } } : {}),
   },
   truckDeliveries: {
-    select: { customerId: true, bags: true, pricePerBag: true },
+    select: { customerId: true, bags: true, bonusBags: true, pricePerBag: true },
     ...(filter ? { where: "customerId" in filter ? { customerId: filter.customerId } : { customerId: "__none__" } } : {}),
   },
 });
@@ -161,11 +167,19 @@ export async function computeWallets(filter?: WalletOwner): Promise<{
     }
     for (const t of r.truckDeliveries) {
       if (!t.customerId || t.bags <= 0) continue;
-      purchases.push({ owner: `c:${t.customerId}`, amount: t.bags * t.pricePerBag, description: `Truck delivery — ${t.bags} bags` });
+      purchases.push({
+        owner: `c:${t.customerId}`,
+        amount: t.bags * t.pricePerBag,
+        description: `Truck delivery — ${t.bags} bags${freeBags(t.bonusBags)}`,
+      });
     }
     for (const ds of r.driverSales) {
       if (ds.bags <= 0) continue;
-      purchases.push({ owner: `d:${ds.driverId}`, amount: ds.bags * ds.pricePerBag, description: `Driver sale — ${ds.bags} bags` });
+      purchases.push({
+        owner: `d:${ds.driverId}`,
+        amount: ds.bags * ds.pricePerBag,
+        description: `Driver sale — ${ds.bags} bags${freeBags(ds.bonusBags)}`,
+      });
     }
     for (const p of purchases) {
       if (p.amount <= 0 || !matches(p.owner)) continue;

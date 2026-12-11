@@ -90,27 +90,12 @@ export default function PackerNameDetail({
 
   return (
     <>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-        <button
-          onClick={handleOpen}
-          style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", padding: 0, font: "inherit", textDecoration: "underline" }}
-        >
-          {name}
-        </button>
-        {canEditAnything && (
-          <button
-            type="button"
-            className="icon-btn no-print"
-            title="Edit packer details"
-            onClick={() => {
-              handleOpen();
-              startEdit();
-            }}
-          >
-            ✎
-          </button>
-        )}
-      </span>
+      <button
+        onClick={handleOpen}
+        style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", padding: 0, font: "inherit", textDecoration: "underline" }}
+      >
+        {name}
+      </button>
       <Modal
         open={open}
         onClose={() => {
