@@ -5,13 +5,59 @@ import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireRoleSafe } from "@/lib/auth-helpers";
 import { logActivity } from "@/lib/activity";
-import { packerPhoneSchema, packerSmsSchema } from "@/lib/validation/packer";
+import { packerPhoneSchema, packerSmsSchema, packerDetailsSchema } from "@/lib/validation/packer";
 import { isSmsConfigured, sendSms, sendPackerPaidSms, packerPaidSmsText } from "@/lib/sms";
 import { recordMessage, errorText } from "@/lib/messageLog";
 import { notifyReviewers } from "@/lib/push";
 import { runWeeklyPackerPaySms } from "@/lib/packerPaySms";
 import { getPackerTotalsMap } from "@/lib/packerPay";
 import { formatMoney } from "@/lib/money";
+
+/**
+ * Renames a packer and/or changes their phone. Past production stays with
+ * them (it's linked by id). Names must stay unique — the Daily Record form
+ * finds packers by typed name, so two packers with the same name would mix up.
+ */
+export async function updatePackerDetails(id: string, input: unknown): Promise<{ ok: boolean; error?: string }> {
+  const guard = await requireRoleSafe(["ADMIN_STAFF", "ADMIN", "SUPER_ADMIN"]);
+  if (!guard.ok) return { ok: false, error: guard.error };
+  const user = guard.user;
+  const parsed = packerDetailsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+
+  const packer = await prisma.packer.findUnique({ where: { id } });
+  if (!packer) return { ok: false, error: "Packer not found." };
+
+  const name = parsed.data.name;
+  const clash = await prisma.packer.findFirst({
+    where: { id: { not: id }, name: { equals: name, mode: "insensitive" } },
+    select: { name: true },
+  });
+  if (clash) return { ok: false, error: `Another packer is already called "${clash.name}". Pick a different name.` };
+
+  const adjustment = parsed.data.balanceAdjustment;
+  const adjustmentChanged = adjustment !== undefined && adjustment !== packer.balanceAdjustment;
+  if (adjustmentChanged && user.role !== "SUPER_ADMIN") {
+    return { ok: false, error: "Only the Super Admin can change the balance adjustment." };
+  }
+
+  await prisma.packer.update({
+    where: { id },
+    data: { name, phone: parsed.data.phone || null, ...(adjustmentChanged ? { balanceAdjustment: adjustment } : {}) },
+  });
+  if (adjustmentChanged) {
+    await logActivity(`${user.name} set a balance adjustment of ${formatMoney(adjustment!)} on "${name}"'s pay.`, user.id);
+  }
+  const renamed = name !== packer.name;
+  await logActivity(
+    renamed
+      ? `${user.name} renamed packer "${packer.name}" to "${name}" and updated their details.`
+      : `${user.name} updated packer "${packer.name}"'s details.`,
+    user.id
+  );
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
 
 export interface DeletePackerResult {
   ok: boolean;

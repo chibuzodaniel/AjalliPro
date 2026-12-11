@@ -7,7 +7,6 @@ import { currentWeekKey } from "@/lib/week";
 import { getWeeklyIncentiveSettings } from "@/lib/settings";
 import AddCustomerButton from "@/components/customers/AddCustomerButton";
 import CustomerNameDetail from "@/components/customers/CustomerNameDetail";
-import CustomerPricingEditor from "@/components/customers/CustomerPricingEditor";
 import DeleteCustomerButton from "@/components/customers/DeleteCustomerButton";
 import SendEntitySmsButton from "@/components/shared/SendEntitySmsButton";
 import WeeklyMailGenerator from "@/components/customers/WeeklyMailGenerator";
@@ -67,15 +66,12 @@ export default async function CustomersPage() {
                   weeklyBags={wkBags}
                   yearlyBags={yrBags}
                   canEdit={user ? canManageCustomers(user.role) : false}
+                  canSetPricing={canSetPricing}
                 />
               </td>
               <td>{c.phone || "—"}</td>
               <td>
-                {canSetPricing ? (
-                  <CustomerPricingEditor customerId={c.id} pricePerBag={c.pricePerBag} />
-                ) : (
-                  <span>{c.pricePerBag > 0 ? `${formatMoney(c.pricePerBag)}/bag` : "—"}</span>
-                )}
+                <span>{c.pricePerBag > 0 ? `${formatMoney(c.pricePerBag)}/bag` : "—"}</span>
               </td>
               <td>
                 {walletBalances.has(c.id) ? (

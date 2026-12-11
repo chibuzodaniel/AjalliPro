@@ -21,6 +21,8 @@ export const customerDetailsSchema = z.object({
   email: z.email("Enter a valid email").optional().or(z.literal("")),
   phone: z.string().trim().optional(),
   address: z.string().trim().optional(),
+  /** Admin/Super Admin only — ignored unless it changes. */
+  pricePerBag: z.number().int().min(0, "Price can't be negative").optional(),
 });
 
 export type CustomerDetailsInput = z.infer<typeof customerDetailsSchema>;

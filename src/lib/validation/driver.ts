@@ -19,6 +19,9 @@ export type DriverPricingInput = z.infer<typeof driverPricingSchema>;
 export const driverDetailsSchema = z.object({
   name: z.string().trim().min(1, "Driver name is required"),
   phone: z.string().trim().optional(),
+  /** Admin/Super Admin only — ignored unless they change. */
+  pricePerBag: z.number().int().min(0, "Price can't be negative").optional(),
+  loadingFee: z.number().int().min(0, "Loading fee can't be negative").optional(),
 });
 
 export type DriverDetailsInput = z.infer<typeof driverDetailsSchema>;

@@ -87,12 +87,39 @@ export async function updateDriverDetails(id: string, input: unknown): Promise<U
 
   const driver = await prisma.driver.findUnique({ where: { id } });
   if (!driver) return { ok: false, error: "Driver not found." };
+  const clash = await prisma.driver.findFirst({
+    where: { id: { not: id }, name: { equals: parsed.data.name, mode: "insensitive" } },
+    select: { name: true },
+  });
+  if (clash) return { ok: false, error: `Another driver is already called "${clash.name}". Pick a different name.` };
+
+  const priceChanged = parsed.data.pricePerBag !== undefined && parsed.data.pricePerBag !== driver.pricePerBag;
+  const feeChanged = parsed.data.loadingFee !== undefined && parsed.data.loadingFee !== driver.loadingFee;
+  if ((priceChanged || feeChanged) && user.role !== "ADMIN" && user.role !== "SUPER_ADMIN") {
+    return { ok: false, error: "Only an Admin or the Super Admin can change the price or loading fee." };
+  }
 
   await prisma.driver.update({
     where: { id },
-    data: { name: parsed.data.name, phone: parsed.data.phone || null },
+    data: {
+      name: parsed.data.name,
+      phone: parsed.data.phone || null,
+      ...(priceChanged ? { pricePerBag: parsed.data.pricePerBag } : {}),
+      ...(feeChanged ? { loadingFee: parsed.data.loadingFee } : {}),
+    },
   });
-  await logActivity(`${user.name} updated "${driver.name}"'s details.`, user.id);
+  if (priceChanged || feeChanged) {
+    await logActivity(
+      `${user.name} set "${parsed.data.name}"'s price to ₦${parsed.data.pricePerBag ?? driver.pricePerBag}/bag and loading fee to ₦${parsed.data.loadingFee ?? driver.loadingFee}/bag.`,
+      user.id
+    );
+  }
+  await logActivity(
+    parsed.data.name !== driver.name
+      ? `${user.name} renamed driver "${driver.name}" to "${parsed.data.name}" and updated their details.`
+      : `${user.name} updated "${driver.name}"'s details.`,
+    user.id
+  );
   revalidatePath("/", "layout");
   return { ok: true };
 }

@@ -28,6 +28,7 @@ export default function CustomerNameDetail({
   weeklyBags,
   yearlyBags,
   canEdit,
+  canSetPricing,
 }: {
   customerId: string;
   name: string;
@@ -38,6 +39,8 @@ export default function CustomerNameDetail({
   weeklyBags: number;
   yearlyBags: number;
   canEdit?: boolean;
+  /** Admin/Super Admin — the price field shows in the edit form. */
+  canSetPricing?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -46,6 +49,7 @@ export default function CustomerNameDetail({
   const [emailValue, setEmailValue] = useState(email ?? "");
   const [phoneValue, setPhoneValue] = useState(phone ?? "");
   const [addressValue, setAddressValue] = useState(address ?? "");
+  const [priceValue, setPriceValue] = useState(String(pricePerBag));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +58,7 @@ export default function CustomerNameDetail({
     setEmailValue(email ?? "");
     setPhoneValue(phone ?? "");
     setAddressValue(address ?? "");
+    setPriceValue(String(pricePerBag));
     setError(null);
     setEditing(true);
   }
@@ -66,6 +71,7 @@ export default function CustomerNameDetail({
       email: emailValue,
       phone: phoneValue,
       address: addressValue,
+      ...(canSetPricing ? { pricePerBag: Math.max(0, Math.round(Number(priceValue) || 0)) } : {}),
     });
     setLoading(false);
     if (!result.ok) {
@@ -119,6 +125,12 @@ export default function CustomerNameDetail({
               <label>Address</label>
               <input type="text" value={addressValue} onChange={(e) => setAddressValue(e.target.value)} style={fieldStyle} />
             </div>
+            {canSetPricing && (
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Price per bag for truck deliveries (₦) — 0 uses the factory price</label>
+                <input type="number" min={0} value={priceValue} onChange={(e) => setPriceValue(e.target.value)} style={fieldStyle} />
+              </div>
+            )}
             {error && <div className="field-error">{error}</div>}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button className="btn btn-ghost" onClick={() => setEditing(false)} disabled={loading}>

@@ -74,6 +74,16 @@ export async function updateCustomerDetails(id: string, input: unknown): Promise
 
   const customer = await prisma.customer.findUnique({ where: { id } });
   if (!customer) return { ok: false, error: "Customer not found." };
+  const clash = await prisma.customer.findFirst({
+    where: { id: { not: id }, name: { equals: parsed.data.name, mode: "insensitive" } },
+    select: { name: true },
+  });
+  if (clash) return { ok: false, error: `Another customer is already called "${clash.name}". Pick a different name.` };
+
+  const priceChanged = parsed.data.pricePerBag !== undefined && parsed.data.pricePerBag !== customer.pricePerBag;
+  if (priceChanged && user.role !== "ADMIN" && user.role !== "SUPER_ADMIN") {
+    return { ok: false, error: "Only an Admin or the Super Admin can change the price." };
+  }
 
   await prisma.customer.update({
     where: { id },
@@ -82,9 +92,18 @@ export async function updateCustomerDetails(id: string, input: unknown): Promise
       email: parsed.data.email || null,
       phone: parsed.data.phone || null,
       address: parsed.data.address || null,
+      ...(priceChanged ? { pricePerBag: parsed.data.pricePerBag } : {}),
     },
   });
-  await logActivity(`${user.name} updated "${customer.name}"'s details.`, user.id);
+  if (priceChanged) {
+    await logActivity(`${user.name} set "${parsed.data.name}"'s price to ₦${parsed.data.pricePerBag}/bag.`, user.id);
+  }
+  await logActivity(
+    parsed.data.name !== customer.name
+      ? `${user.name} renamed customer "${customer.name}" to "${parsed.data.name}" and updated their details.`
+      : `${user.name} updated "${customer.name}"'s details.`,
+    user.id
+  );
   revalidatePath("/", "layout");
   return { ok: true };
 }

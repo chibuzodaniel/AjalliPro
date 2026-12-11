@@ -27,6 +27,7 @@ export default function DriverNameDetail({
   status,
   weeklyBags,
   canEdit,
+  canSetPricing,
 }: {
   driverId: string;
   name: string;
@@ -36,18 +37,24 @@ export default function DriverNameDetail({
   status: string;
   weeklyBags: number;
   canEdit?: boolean;
+  /** Admin/Super Admin — price and loading fee show in the edit form. */
+  canSetPricing?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [nameValue, setNameValue] = useState(name);
   const [phoneValue, setPhoneValue] = useState(phone ?? "");
+  const [priceValue, setPriceValue] = useState(String(pricePerBag));
+  const [feeValue, setFeeValue] = useState(String(loadingFee));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function startEdit() {
     setNameValue(name);
     setPhoneValue(phone ?? "");
+    setPriceValue(String(pricePerBag));
+    setFeeValue(String(loadingFee));
     setError(null);
     setEditing(true);
   }
@@ -55,7 +62,16 @@ export default function DriverNameDetail({
   async function handleSave() {
     setLoading(true);
     setError(null);
-    const result = await updateDriverDetails(driverId, { name: nameValue, phone: phoneValue });
+    const result = await updateDriverDetails(driverId, {
+      name: nameValue,
+      phone: phoneValue,
+      ...(canSetPricing
+        ? {
+            pricePerBag: Math.max(0, Math.round(Number(priceValue) || 0)),
+            loadingFee: Math.max(0, Math.round(Number(feeValue) || 0)),
+          }
+        : {}),
+    });
     setLoading(false);
     if (!result.ok) {
       setError(result.error ?? "Could not save");
@@ -97,6 +113,18 @@ export default function DriverNameDetail({
               <label>Phone</label>
               <input type="tel" value={phoneValue} onChange={(e) => setPhoneValue(e.target.value)} style={fieldStyle} />
             </div>
+            {canSetPricing && (
+              <>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Price per bag (₦)</label>
+                  <input type="number" min={0} value={priceValue} onChange={(e) => setPriceValue(e.target.value)} style={fieldStyle} />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label>Loading fee per bag (₦) — 0 uses the general rate from Settings</label>
+                  <input type="number" min={0} value={feeValue} onChange={(e) => setFeeValue(e.target.value)} style={fieldStyle} />
+                </div>
+              </>
+            )}
             {error && <div className="field-error">{error}</div>}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button className="btn btn-ghost" onClick={() => setEditing(false)} disabled={loading}>

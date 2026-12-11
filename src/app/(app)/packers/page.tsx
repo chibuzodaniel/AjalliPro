@@ -5,7 +5,6 @@ import { getPricingSettings } from "@/lib/settings";
 import { getPackerTotalsMap } from "@/lib/packerPay";
 import { formatMoney } from "@/lib/money";
 import DeletePackerButton from "@/components/packers/DeletePackerButton";
-import PackerPhoneEditor from "@/components/packers/PackerPhoneEditor";
 import PackerNameDetail from "@/components/packers/PackerNameDetail";
 import PackerPaymentControl from "@/components/packers/PackerPaymentControl";
 import PackerPaymentHistory from "@/components/packers/PackerPaymentHistory";
@@ -63,14 +62,11 @@ export default async function PackersPage() {
                   paid={totals.paid}
                   balanceAdjustment={totals.balanceAdjustment}
                   canAdjust={canAdjustBalance}
+                  canEdit={canManage}
                 />
               </td>
               <td>
-                {canManage ? (
-                  <PackerPhoneEditor packerId={p.id} phone={p.phone} />
-                ) : (
-                  p.phone || "—"
-                )}
+                {p.phone || "—"}
               </td>
               <td>{totals.bags}</td>
               <td>
@@ -106,7 +102,7 @@ export default async function PackersPage() {
             {formatMoney(pricing.packerPricePerBag)}/bag — change it on the Settings page. Pay accumulates into a
             running balance (click a name to see the day-by-day breakdown); packers with a phone on file are
             automatically texted their outstanding balance every Saturday evening, and texted again the moment
-            they're paid.
+            they&apos;re paid.
           </div>
         </div>
       </div>

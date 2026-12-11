@@ -8,7 +8,6 @@ import { getWeeklyIncentiveSettings } from "@/lib/settings";
 import { formatMoney } from "@/lib/money";
 import Pill from "@/components/ui/Pill";
 import AddDriverButton from "@/components/drivers/AddDriverButton";
-import DriverPricingEditor from "@/components/drivers/DriverPricingEditor";
 import DriverNameDetail from "@/components/drivers/DriverNameDetail";
 import DeleteDriverButton from "@/components/drivers/DeleteDriverButton";
 import ApproveRejectButtons from "@/components/shared/ApproveRejectButtons";
@@ -62,17 +61,14 @@ export default async function DriversPage() {
                   status={d.status}
                   weeklyBags={wkBags}
                   canEdit={user ? canManageDrivers(user.role) : false}
+                  canSetPricing={canSetPricing}
                 />
               </td>
               <td>{d.phone || "—"}</td>
               <td>
-                {canSetPricing ? (
-                  <DriverPricingEditor driverId={d.id} pricePerBag={d.pricePerBag} loadingFee={d.loadingFee} />
-                ) : (
-                  <span>
-                    {formatMoney(d.pricePerBag)}/bag + {formatMoney(d.loadingFee)}/bag loading
-                  </span>
-                )}
+                <span>
+                  {formatMoney(d.pricePerBag)}/bag + {formatMoney(d.loadingFee)}/bag loading
+                </span>
               </td>
               <td>
                 {walletBalances.has(d.id) ? (
